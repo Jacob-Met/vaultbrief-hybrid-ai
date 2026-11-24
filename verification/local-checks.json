@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-24",
+  "candidateVersion": "0.9.0",
+  "typescript": {
+    "errors": 0
+  },
+  "unitTests": {
+    "passed": 46,
+    "failed": 0,
+    "assertions": 497
+  },
+  "buildTargets": [
+    "web",
+    "extension"
+  ],
+  "providerFixture": {
+    "offlineSamples": 4,
+    "maskedSdkRequests": 4,
+    "checkedIdentifiers": 34,
+    "interceptedRequests": 10,
+    "externalProviderCalls": 0
+  },
+  "redactionBunBenchmarks": [
+    {
+      "sample": "nda",
+      "p50ms": 0.18,
+      "p95ms": 0.34
+    },
+    {
+      "sample": "msa",
+      "p50ms": 0.13,
+      "p95ms": 0.19
+    },
+    {
+      "sample": "lease",
+      "p50ms": 0.12,
+      "p95ms": 0.18
+    },
+    {
+      "sample": "eob",
+      "p50ms": 0.14,
+      "p95ms": 0.2
+    }
+  ],
+  "runtime": {
+    "bun": "1.4.5",
+    "firebase": "12.19.0",
+    "pdfjs": "6.5.438"
+  }
+}

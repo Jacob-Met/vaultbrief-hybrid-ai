@@ -1,10 +1,24 @@
 {
   "name": "vaultbrief-hybrid-ai",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "scripts": {"dev": "bun scripts/serve.ts", "build": "bun scripts/build.ts", "typecheck": "tsc --noEmit", "test": "bun test", "verify": "bun tests/verify.mjs"},
-  "dependencies": {"firebase": "^12.0.0"},
-  "devDependencies": {"@types/bun": "^1.3.0", "typescript": "^5.9.0", "playwright": "^1.56.0"}
+  "scripts": {
+    "dev": "bun scripts/serve.ts",
+    "build": "bun scripts/build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "verify": "bun tests/verify.mjs",
+    "package": "bun scripts/package.ts"
+  },
+  "dependencies": {
+    "firebase": "^12.0.0",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "typescript": "^5.9.0",
+    "playwright": "^1.56.0"
+  }
 }

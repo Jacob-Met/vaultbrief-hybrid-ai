@@ -1,10 +1,20 @@
 {
   "manifest_version": 3,
   "name": "VaultBrief",
-  "version": "1.0.0",
+  "version": "0.9.0",
   "description": "Review selected document text in a private, in-memory side panel.",
-  "permissions": ["sidePanel", "contextMenus"],
-  "action": { "default_title": "Open VaultBrief" },
-  "background": { "service_worker": "background.js", "type": "module" },
-  "side_panel": { "default_path": "sidepanel.html" }
+  "permissions": [
+    "sidePanel",
+    "contextMenus"
+  ],
+  "action": {
+    "default_title": "Open VaultBrief"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
 }

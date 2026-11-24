@@ -1,0 +1,10 @@
+{
+  "date": "2026-11-24",
+  "candidateVersion": "0.9.0",
+  "command": "bun run verify",
+  "result": "blocked",
+  "stage": "Chromium startup",
+  "screenshots": [],
+  "consoleErrors": null,
+  "reason": "Chromium exits before a page opens: process_singleton_posix socket() failed: Operation not permitted."
+}

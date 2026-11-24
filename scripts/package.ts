@@ -1,0 +1,16 @@
+import {mkdir,cp,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+const root=join(import.meta.dir,'..');
+const output=process.env.VAULTBRIEF_OUTPUT||'/workspace/vaultbrief-deliverables';
+const folder=join(output,'vaultbrief-review-candidate');
+await mkdir(output,{recursive:true});await rm(folder,{recursive:true,force:true});await mkdir(folder,{recursive:true});
+for(const target of ['web','extension'])await cp(join(root,'dist',target),join(folder,target),{recursive:true});
+for(const file of ['README.md','FIREBASE_SETUP.md','DEVPOST_SUBMISSION.md','VERIFICATION.md','ARCHITECTURE.md','LICENSE','SPEC.md'])await cp(join(root,file),join(folder,file));
+const serve=(await Bun.file(join(root,'scripts/serve.ts')).text()).replace("'../dist/web'","'./web'");await Bun.write(join(folder,'start.ts'),serve);
+const pin=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout.trim();
+await Bun.write(join(folder,'OPEN_ME.txt'),`VaultBrief review candidate\n\nWEB: With Bun installed, run: bun start.ts\nThen open the localhost URL printed by the server.\n\nEXTENSION: Chrome extensions -> Developer mode -> Load unpacked -> choose extension/\n\nSOURCE: https://github.com/Jacob-Met/vaultbrief-hybrid-ai\nCOMMIT: ${pin}\n\nRead VERIFICATION.md before treating this as a released build. Browser QA and live model verification remain open.\n`);
+const archive=join(output,'vaultbrief-review-candidate.zip');await rm(archive,{force:true});
+const zip=spawnSync('zip',['-qr',archive,'vaultbrief-review-candidate'],{cwd:output,encoding:'utf8'});
+if(zip.status!==0)throw Error(zip.stderr||'zip failed');
+console.log(JSON.stringify({archive,bytes:Bun.file(archive).size,source:pin}));

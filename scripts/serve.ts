@@ -1,6 +1,6 @@
 import { resolve, extname, sep } from 'node:path';
 const root=resolve(import.meta.dir,'../dist/web');
-const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.wasm':'application/wasm'};
+const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.wasm':'application/wasm'};
 const server=Bun.serve({port:Number(process.env.PORT||4179),hostname:'127.0.0.1',async fetch(request){
  let path:string;
  try { path=decodeURIComponent(new URL(request.url).pathname); } catch {return new Response('Bad path',{status:400});}

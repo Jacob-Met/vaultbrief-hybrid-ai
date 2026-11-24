@@ -1,3 +1,4 @@
+import { importDocument, DocumentImportError } from './core/import';
 import type { AppState, WorkbenchActions, WireEvent } from './core/types';
 import { SAMPLE_DOCUMENTS, shieldDocument, verifyOutbound, getNanoStatus, enhanceShieldWithNano, prepareVerifiedEnvelope } from './privacy';
 import { analyzeLocally, analyzeDocument, exportMemo } from './ai';
@@ -18,6 +19,7 @@ function addWire(event:WireEvent){state.wire=[...state.wire,event].slice(-30);re
 function localReview(){
  cancel();state.cloudReviewed=false;state.error=null;
  try{
+  if(state.source.length>100_000)throw new DocumentImportError('Use fewer than 100,000 characters for one review.');
   const shield=shieldDocument(state.source,{extraSensitive});state.shield=shield;
   state.audit=analyzeLocally(shield.masked,state.kind);
   state.acceptedIds=[];state.selectedClause=state.audit.clauses[0]?.id??null;
@@ -43,6 +45,7 @@ async function review(cloud:boolean){
   if(current!==epoch)return;
   const audit=await analyzeDocument(shield,{mode:cloud?state.mode:'only_on_device',offline:state.offline,allowCloud:cloud,kind:state.kind,signal:controller.signal,onWire:event=>{if(current===epoch)addWire(event);}});
   if(current!==epoch)return;
+  if(state.shield!==shield)state.cloudReviewed=false;
   state.shield=shield;state.audit=audit;state.acceptedIds=[];state.selectedClause=audit.clauses[0]?.id??null;
   state.status=audit.fallbackReason||`${audit.clauses.length} review findings · ${audit.route==='cloud'?'Cloud Gemini':audit.route==='on-device'?'On-device model':'Local rules'}`;
  }catch{if(current===epoch){state.error='Review could not complete. Your local review remains available.';state.status='Local review available';}}
@@ -61,7 +64,7 @@ function exportFile(format:'md'|'html'|'pdf',anonymized:boolean){
  }catch{state.error='Export stopped because the selected replacements could not be applied safely.';render();}
 }
 const actions:WorkbenchActions={
- onCloudReviewed(reviewed){state.cloudReviewed=reviewed;render();},
+ onCloudReviewed(reviewed){if(!reviewed)cancel();state.cloudReviewed=reviewed;render();},
  onSample(id){const sample=SAMPLE_DOCUMENTS.find(d=>d.id===id);if(!sample)return;clearTimeout(editTimer);extraSensitive=[];state={...state,title:sample.title,kind:sample.kind,sampleId:sample.id,source:sample.text};localReview();},
  onSource(text){cancel();state.cloudReviewed=false;state.source=text;state.sampleId='';state.title='Untitled private document';state.kind='custom';state.shield=null;state.audit=null;state.acceptedIds=[];state.selectedClause=null;state.wire=[];state.error=null;state.status='Editing locally…';clearTimeout(editTimer);editTimer=setTimeout(localReview,320);},
  onAnalyze(){clearTimeout(editTimer);void review(false);},onCloudAudit(){clearTimeout(editTimer);void review(true);},
@@ -70,7 +73,7 @@ const actions:WorkbenchActions={
  onMasked(masked){state.masked=masked;render();},onSelectClause(id){state.selectedClause=id;render();},
  onAccept(id){const clause=state.audit?.clauses.find(c=>c.id===id);if(!clause||!state.shield)return;if(state.acceptedIds.includes(id)){state.acceptedIds=state.acceptedIds.filter(v=>v!==id);}else{const others=state.audit?.clauses.filter(c=>state.acceptedIds.includes(c.id))||[];if(others.some(c=>c.start<clause.end&&clause.start<c.end)){state.error='This replacement overlaps another accepted edit. Undo that edit first.';render();return;}if(state.shield.masked.slice(clause.start,clause.end)!==clause.original){state.error='The source changed. Run the review again before accepting this replacement.';render();return;}state.acceptedIds=[...state.acceptedIds,id];}state.error=null;state.status=`${state.acceptedIds.length} replacement${state.acceptedIds.length===1?'':'s'} accepted locally`;render();},
  onExport:exportFile,
- async onImport(file){if(file.size>2_000_000){state.error='Use a document smaller than 2 MB for this local review.';render();return;}if(!/\.(txt|md|markdown)$/i.test(file.name)){state.error='Choose a TXT or Markdown document. Paste extracted PDF text for now.';render();return;}const text=await file.text();extraSensitive=[];state.source=text;state.title=file.name.replace(/\.[^.]+$/,'');state.kind='custom';state.sampleId='';localReview();},
+ async onImport(file){cancel();const current=epoch;state.busy=true;state.error=null;state.status='Extracting document text on this device…';render();try{const text=await importDocument(file);if(current!==epoch)return;extraSensitive=[];state.source=text;state.title=file.name.replace(/\.[^.]+$/,'');state.kind='custom';state.sampleId='';localReview();}catch(error){if(current!==epoch)return;state.busy=false;state.error=error instanceof DocumentImportError?error.message:'The document could not be read locally.';render();}},
  onProtect(text){const value=text.trim();if(!value)return;extraSensitive.push(value);localReview();}
 };
 const view=createWorkbench(root,actions,SAMPLE_DOCUMENTS);
