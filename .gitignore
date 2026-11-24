@@ -1,0 +1,11 @@
+node_modules/
+dist/
+tmp/
+*.py
+*.log
+.env
+.env.*
+!.env.example
+media/
+playwright-report/
+test-results/

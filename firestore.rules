@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/audits/{auditId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['schemaVersion','riskCount','criticalCount','cautionCount','tokenCount','route','createdAt'])
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.riskCount is int && request.resource.data.riskCount >= 0 && request.resource.data.riskCount <= 100
+        && request.resource.data.criticalCount is int && request.resource.data.criticalCount >= 0 && request.resource.data.criticalCount <= 100
+        && request.resource.data.cautionCount is int && request.resource.data.cautionCount >= 0 && request.resource.data.cautionCount <= 100
+        && request.resource.data.tokenCount is int && request.resource.data.tokenCount >= 0 && request.resource.data.tokenCount <= 100000
+        && request.resource.data.route in ['local-rules','on-device','cloud']
+        && request.resource.data.createdAt is timestamp;
+    }
+  }
+}
