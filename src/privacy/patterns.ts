@@ -2,6 +2,14 @@ import type { PiiKind } from '../core/types';
 import { detectionView } from './fold';
 import { addAliases } from './aliases';
 export interface Candidate { start: number; end: number; kind: PiiKind; priority: number }
+const legalHeadings = new Set([
+  'governing law', 'exclusive jurisdiction', 'material adverse change', 'force majeure', 'non-disclosure agreement',
+  'intellectual property', 'intellectual property rights', 'contracting parties', 'commercially reasonable efforts',
+  'any commercially reasonable efforts', 'limitation of liability', 'confidential information', 'disclosing party',
+  'receiving party', 'entire agreement', 'third party', 'third parties', 'data protection', 'mutual indemnification',
+  'payment terms', 'dispute resolution', 'service levels', 'automatic renewal', 'personal guarantee', 'operating expenses',
+  'claims processing', 'notice period', 'term and termination', 'insurance requirements', 'authorized representative',
+]);
 const patterns: [PiiKind, RegExp][] = [
   ['custom', /\[[A-Z][A-Z0-9_]{1,63}\]/g],
   ['email', /[\p{L}\d.!#$%&'*+/=?^_\x60{|}~-]{1,64}@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/gu],
@@ -16,7 +24,7 @@ const patterns: [PiiKind, RegExp][] = [
   ['phone', /(?<!\w)(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}\b/g],
   ['account', /(?:\b(?:account|acct|routing|bank)(?:[ \t]+(?:number|no\.?|ID))?[ \t]*[:#]?[ \t]*)([A-Z0-9][A-Z0-9-]*\d[A-Z0-9-]*)\b/gi],
   ['identifier', /(?:\b(?:member|claim|patient|invoice|policy|reference|subscriber|tax|employee|passport|licen[cs]e|SSN)(?:[ \t]+(?:number|no\.?|ID))?[ \t]*[:#]?[ \t]*)([A-Z0-9][A-Z0-9-]*\d[A-Z0-9-]*)\b/gi],
-  ['company', /(?:\b[\p{Lu}][\p{L}\d'’&.-]*[ \t]+){1,7}(?:LLC|L\.L\.C\.|Inc\.?|Corp\.?|Corporation|Ltd\.?|Limited|LLP|PLC|GmbH)\b\.?/gu],
+  ['company', /(?:\b[\p{Lu}][\p{L}\d'’&.-]*[ \t]+(?:&[ \t]+)?){1,7}(?:LLC|L\.L\.C\.|Inc\.?|Corp\.?|Corporation|Ltd\.?|Limited|LLP|PLC|GmbH)\b\.?/gu],
   ['person', /(?:\b(?:patient|guarantor|signatory|contact|employee|borrower|physician|signed by)[ \t]*:[ \t]*)([\p{L}][\p{L}'’-]*(?:[ \t]+[\p{L}][\p{L}'’-]*){0,3})/giu],
   ['person', /(?<![\p{L}\p{M}])(?:\p{Lu}[\p{Ll}\p{M}]+(?:[’'-]\p{L}[\p{L}\p{M}]*)?[ \t]+){1,3}\p{Lu}[\p{L}\p{M}’'-]+(?![\p{L}\p{M}])/gu],
   ['identifier', /\b(?:\d[ -]?){8,18}\d\b/g],
@@ -33,10 +41,13 @@ export function candidates(text: string, extra: readonly string[], aliases = fal
     }
   }
   const view = detectionView(text);
+  const possibleEmail = /@|\[at\]|\(at\)/i.test(view.text);
   for (const [index, [kind, pattern]] of patterns.entries()) {
+    if (kind === 'email' && !possibleEmail) continue;
     for (const match of view.text.matchAll(pattern)) {
       const capture = match[1] ?? match[0];
       const value = kind === 'person' && match[1] ? capture.split(/[ \t]+(?:shall|will|must|may|agrees?|signs?|certifies|has|is|at|for|of|and)\b/i)[0]! : capture;
+      if (kind === 'person' && !match[1] && legalHeadings.has(value.toLowerCase())) continue;
       if (kind === 'person' && /^(?:Effective|Dated|Signed|From|To|Attn|Dear|Witness|By) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*$/i.test(value)) continue;
       const start = match.index! + match[0].length - capture.length;
       const from = view.starts?.[start] ?? start;

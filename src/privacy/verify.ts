@@ -35,7 +35,14 @@ export function inspectPayload(payload: string, terms: ReadonlyMap<string,string
   }
   for (const form of forms) {
     const words = new Set(form.match(/[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*/gu) ?? []);
+    // Compare account numbers only against digit runs. Comparing each one
+    // against an entire statement otherwise makes large ledgers quadratic.
+    const digits = [...new Set(form.match(/\d+/g) ?? [])];
     for (const [value, token] of terms) {
+      if (/^\d+$/.test(value)) {
+        if (digits.some(run => run.includes(value))) matches.add(token);
+        continue;
+      }
       const singleWord = /^[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*$/u.test(value);
       if (singleWord && !manual.has(value) ? words.has(value) : form.includes(value)) matches.add(token);
     }
