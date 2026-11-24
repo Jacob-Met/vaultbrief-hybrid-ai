@@ -19,6 +19,15 @@ const rules: ReviewRule[] = [
   {match: /liquidated damages/i, title: 'Fixed damages for breach', category: 'Remedies', severity: 'caution', score: 65,
     rationale: 'Review how the fixed amount was calculated and which breaches trigger it.',
     replacement: 'The parties will agree on a documented, proportionate measure of anticipated loss for each specified breach.'},
+  {match: /(?:appeal|reconsideration).{0,80}within/i, title: 'Appeal deadline', category: 'Appeal rights', severity: 'caution', score: 62,
+    rationale: 'Record the stated response window and confirm when it starts, which documents are required, and where the plan accepts appeals.',
+    replacement: 'Review requested: please confirm the applicable filing deadline, the date it begins, and the channel for submitting an appeal and supporting documents.'},
+  {match: /(?:does not|fails to) (?:identify|explain|itemize).{0,75}(?:billing code|fee|charge)/i, title: 'Missing billing detail', category: 'Claim documentation', severity: 'caution', score: 67,
+    rationale: 'A missing billing code or calculation makes it difficult to reconcile the additional charge with the plan determination.',
+    replacement: 'Review requested: please provide the procedure or billing code, contracted allowance, plan adjustment, and basis for the additional member charge.'},
+  {match: /holdover.{0,65}(?:twice|double|increase)/i, title: 'Holdover rent increase', category: 'Holdover', severity: 'caution', score: 66,
+    rationale: 'Check the rent multiplier and how it interacts with renewal or transition delays.',
+    replacement: 'A holdover requires written consent and an agreed short-term rent schedule, with the applicable rate stated before the original term expires.'},
   {match: /indemnif|hold harmless/i, title: 'Indemnity exposure', category: 'Liability', severity: 'critical', score: 88,
     rationale: 'Check who bears defense costs and whether the obligation extends beyond claims caused by the responsible party.',
     replacement: 'Each party will indemnify the other against third-party claims to the extent caused by its own material breach, negligence, or willful misconduct, with prompt notice and a reasonable opportunity to defend.'},
@@ -65,6 +74,24 @@ export function analyzeLocally(masked: string, kind: DocumentKind): AuditResult 
       score: rule.score, original, replacement: rule.replacement, rationale: rule.rationale,
       reference: 'Line ' + (masked.slice(0, start).split('\n').length), start, end: start + original.length});
     if (clauses.length === 100) break;
+  }
+  // Only connect two findings when both have exact evidence in this document.
+  const links: [string, string, string][] = [
+    ['Residual knowledge rights', 'Trade-secret protection expires', 'The memory exception and expiry operate together: review both before relying on the confidentiality term.'],
+    ['Automatic renewal', 'One-sided discretion or fee', 'A notice deadline can lock in another term before the customer knows the new fees. Review both clauses together.'],
+    ['Ownership of existing work', 'Indemnity exposure', 'Check whether responsibility for claims extends to rights transferred or controlled by the other party.'],
+    ['Personal guarantee', 'Unbounded property charges', 'The guarantee may cover variable charges. Review the guarantee cap against the expense definition.'],
+    ['Automatic renewal', 'Holdover rent increase', 'Check when a renewal takes effect and when the holdover rate starts, so a missed deadline has a clear consequence.'],
+    ['Charge requires reconciliation', 'Missing billing detail', 'Obtain the missing code before reconciling the disputed charge.'],
+    ['Charge requires reconciliation', 'Appeal deadline', 'Check the appeal window while requesting an explanation of this charge.']
+  ];
+  for (const [left, right, note] of links) {
+    const first = clauses.find(c => c.title === left);
+    const second = clauses.find(c => c.title === right);
+    if (first && second) {
+      first.rationale += ' ' + note + ' See ' + second.reference.toLowerCase() + '.';
+      second.rationale += ' See also ' + first.reference.toLowerCase() + ' (' + first.title.toLowerCase() + ').';
+    }
   }
   const count = clauses.length;
   const topic = kind === 'eob' ? 'billing' : 'document';

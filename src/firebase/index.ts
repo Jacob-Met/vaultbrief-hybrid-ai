@@ -34,6 +34,8 @@ function requireCloud(options: AuditOptions): void {
 
 export async function runCloudReview(envelope: VerifiedEnvelope, options: AuditOptions, tokenCount: number) {
   const started = performance.now();
+  const deadline = AbortSignal.timeout(45_000);
+  options = {...options, signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline};
   const body = modelRequest(envelope);
   const payload = JSON.stringify(body);
   requireCloud(options);
@@ -44,6 +46,13 @@ export async function runCloudReview(envelope: VerifiedEnvelope, options: AuditO
     appId: config.FIREBASE_APP_ID, authDomain: config.FIREBASE_AUTH_DOMAIN, messagingSenderId: config.FIREBASE_MESSAGING_SENDER_ID},
     'vaultbrief-' + crypto.randomUUID());
   const modelName = config.FIREBASE_MODEL || 'gemini-2.5-flash';
+  // App Check, Auth and Remote Config have setup methods without an AbortSignal
+  // parameter. Tear down the scoped app on cancellation and check before each
+  // subsequent operation. generateContent itself receives the same signal.
+  let closing: Promise<void> | undefined;
+  const close = () => closing ??= deleteApp(app).catch(() => undefined);
+  const onAbort = () => { void close(); };
+  options.signal!.addEventListener('abort', onAbort, {once:true});
   let attempted = false;
   let confirmed = false;
   try {
@@ -52,6 +61,7 @@ export async function runCloudReview(envelope: VerifiedEnvelope, options: AuditO
     if ((globalThis as {FIREBASE_APPCHECK_DEBUG_TOKEN?: unknown}).FIREBASE_APPCHECK_DEBUG_TOKEN) {
       throw new Error('Use the explicit build-time App Check configuration.');
     }
+    requireCloud(options);
     const provider = explicitDebug ? new check.CustomProvider({getToken: async () => {
       requireCloud(options);
       const esc = encodeURIComponent;
@@ -112,5 +122,8 @@ export async function runCloudReview(envelope: VerifiedEnvelope, options: AuditO
     if (!confirmed) options.onWire(wireEvent(attempted ? 'failed' : 'blocked', attempted ? payload : '',
       attempted ? 'The SDK request failed. Network delivery is unconfirmed.' : 'Cloud setup did not complete. No audit payload was handed to the SDK.'));
     throw error;
-  } finally { await deleteApp(app).catch(() => undefined); }
+  } finally {
+    options.signal!.removeEventListener('abort', onAbort);
+    await close();
+  }
 }
