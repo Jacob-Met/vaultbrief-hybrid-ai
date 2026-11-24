@@ -52,3 +52,8 @@ test('output is source-anchored, validated and inert in export', () => {
   expect(html).toContain('&lt;img ');
   expect(exportMemo({...options, format:'md'}).content).not.toMatch(/<img|<svg|<script/i);
 });
+test('anonymized export rejects identifiers introduced by model output', () => {
+  const shield = shieldDocument('Send notices to mira@example.com. The agreement automatically renews.');
+  const audit = {clauses:[], model:'Mock', route:'cloud' as const, elapsedMs:1, summary:'Please ask mira@example.com about this.'};
+  expect(() => exportMemo({shield, original:shield.original, audit, acceptedIds:[], anonymized:true, title:'Review', format:'html'})).toThrow();
+});
