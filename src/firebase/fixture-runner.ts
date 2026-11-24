@@ -47,7 +47,10 @@ globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: Request
 const wire: WireEvent[] = [];
 const options = {onWire:(e:WireEvent)=>wire.push(e),kind:'nda' as const,allowCloud:true,mode:'only_in_cloud' as const,offline:false,signal:controller.signal};
 let route = 'aborted';
-try { route = (await analyzeDocument(shield, options)).route; }
+try {
+  route = (await analyzeDocument(shield, options)).route;
+  if (process.argv.includes('--repeat')) route = (await analyzeDocument(shield, options)).route;
+}
 catch (err) { if (!controller.signal.aborted) throw err; }
 const model = calls.find(r=>r.path.endsWith(':generateContent'));
 const db = calls.find(r=>r.path.endsWith(':commit'));
