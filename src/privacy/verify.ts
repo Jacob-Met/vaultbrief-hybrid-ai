@@ -19,7 +19,7 @@ function decodeLayer(text: string): string {
     .replace(/\\(["\\/nrtbf])/g, (_,char:string) => escapedControls[char] ?? char);
 }
 
-export function inspectPayload(payload: string, terms: ReadonlyMap<string,string>): WireVerification {
+export function inspectPayload(payload: string, terms: ReadonlyMap<string,string>, manual: ReadonlySet<string>): WireVerification {
   const tokens = new Set(terms.values());
   let decoded = payload;
   const forms = new Set<string>();
@@ -37,7 +37,7 @@ export function inspectPayload(payload: string, terms: ReadonlyMap<string,string
     const words = new Set(form.match(/[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*/gu) ?? []);
     for (const [value, token] of terms) {
       const singleWord = /^[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*$/u.test(value);
-      if (singleWord ? words.has(value) : form.includes(value)) matches.add(token);
+      if (singleWord && !manual.has(value) ? words.has(value) : form.includes(value)) matches.add(token);
     }
   }
 

@@ -5,7 +5,8 @@ import { findLocalEntities, getNanoStatus } from './nano';
 export { getNanoStatus };
 export { SAMPLE_DOCUMENTS } from './samples';
 
-const issued = new WeakMap<ShieldResult, ReadonlyMap<string,string>>();
+interface VerificationTerms { terms: ReadonlyMap<string,string>; manual: ReadonlySet<string> }
+const issued = new WeakMap<ShieldResult, VerificationTerms>();
 const prefixes: Record<PiiKind, string> = { person:'PERSON', company:'PARTY', ssn:'SSN', ein:'EIN', account:'ACCT', iban:'IBAN', address:'ADDR', email:'EMAIL', phone:'PHONE', amount:'AMT', date:'DATE', identifier:'ID', custom:'PRIVATE' };
 
 function partyCode(index: number): string {
@@ -67,7 +68,7 @@ export function shieldDocument(original: string, options: {extraSensitive?: stri
     terms.set(canonical(original.slice(match.start,match.end)),entity.token);
     terms.set(canonical(entity.value),entity.token);
   }
-  issued.set(result,terms);
+  issued.set(result,{terms,manual:new Set((options.extraSensitive ?? []).map(canonical))});
   return result;
 }
 
@@ -79,7 +80,7 @@ export function rehydrate(text: string, shield: ShieldResult): string {
 export function verifyOutbound(payload: string, shield: ShieldResult): WireVerification {
   const terms = issued.get(shield);
   if (!terms || payload.length > 2_000_000) return {safe:false, leaks:0, findings:['Invalid verification input.']};
-  return inspectPayload(payload, terms);
+  return inspectPayload(payload, terms.terms, terms.manual);
 }
 
 export interface VerifiedEnvelope { readonly json: string }

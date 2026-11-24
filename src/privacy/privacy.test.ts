@@ -135,3 +135,26 @@ test('single-word terms have boundaries and minted placeholders remain safe', ()
   expect(verifyOutbound('AMT',result).safe).toBe(false);
   expect(rehydrate(result.masked,result)).toBe(original);
 });
+
+test('accented names and a matching initial in the footer remain reversible', () => {
+  const original = 'Élodie D’Aubigny signed.\nFooter | É. D’Aubigny | D’AUBIGNY\nThe notice period is thirty days.';
+  const result = shieldDocument(original);
+  expect(result.masked).not.toContain('É.');
+  expect(result.masked).not.toContain('Élodie');
+  expect(result.masked).not.toContain('AUBIGNY');
+  expect(result.masked).toContain('The notice period is thirty days.');
+  expect(rehydrate(result.masked,result)).toBe(original);
+  expect(verifyOutbound(result.masked,result).safe).toBe(true);
+});
+
+test('company suffixes and address components retain their ordinary meaning elsewhere', () => {
+  const original = 'Pinecrest Trading LLC moves to 15 Yellow Lane.\nNo trading is permitted in either lane.';
+  const result = shieldDocument(original);
+  expect(result.masked).toContain('No trading is permitted in either lane.');
+  expect(rehydrate(result.masked,result)).toBe(original);
+});
+
+test('explicitly marked substrings remain blocked inside longer words', () => {
+  const shield = shieldDocument('Use vendor codename selen.', {extraSensitive:['selen']});
+  expect(verifyOutbound('selenium',shield).safe).toBe(false);
+});

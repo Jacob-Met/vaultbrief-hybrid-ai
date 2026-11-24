@@ -18,7 +18,7 @@ const patterns: [PiiKind, RegExp][] = [
   ['identifier', /(?:\b(?:member|claim|patient|invoice|policy|reference|subscriber|tax|employee|passport|licen[cs]e|SSN)(?:[ \t]+(?:number|no\.?|ID))?[ \t]*[:#]?[ \t]*)([A-Z0-9][A-Z0-9-]*\d[A-Z0-9-]*)\b/gi],
   ['company', /(?:\b[\p{Lu}][\p{L}\d'’&.-]*[ \t]+){1,7}(?:LLC|L\.L\.C\.|Inc\.?|Corp\.?|Corporation|Ltd\.?|Limited|LLP|PLC|GmbH)\b\.?/gu],
   ['person', /(?:\b(?:patient|guarantor|signatory|contact|employee|borrower|physician|signed by)[ \t]*:[ \t]*)([\p{L}][\p{L}'’-]*(?:[ \t]+[\p{L}][\p{L}'’-]*){0,3})/giu],
-  ['person', /\b(?:[A-Z][\p{Ll}’'-]+[ \t]+){1,3}[A-Z][\p{Ll}’'-]+\b/gu],
+  ['person', /(?<![\p{L}\p{M}])(?:\p{Lu}[\p{Ll}\p{M}]+(?:[’'-]\p{L}[\p{L}\p{M}]*)?[ \t]+){1,3}\p{Lu}[\p{L}\p{M}’'-]+(?![\p{L}\p{M}])/gu],
   ['identifier', /\b(?:\d[ -]?){8,18}\d\b/g],
 ];
 

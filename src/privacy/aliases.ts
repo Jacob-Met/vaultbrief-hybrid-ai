@@ -15,7 +15,13 @@ const key = (word:string) => foldIdentity(word).toLowerCase();
 
 export function addAliases(text: string, spans: Candidate[]): void {
   const identities = new Map<string,'person'|'company'>();
-  for (const span of spans) {
+  const surnames = new Map<string,Set<string>>();
+  // A title-cased part of an address, date or company is not an independent person.
+  const structured = spans.filter(span => span.kind !== 'person' && span.kind !== 'custom').sort((a,b) => a.start-b.start);
+  let index = 0, coveredTo = 0;
+  for (const span of [...spans].sort((a,b) => a.start-b.start)) {
+    while (structured[index] && structured[index]!.start <= span.start) coveredTo = Math.max(coveredTo,structured[index++]!.end);
+    if (span.kind === 'person' && span.start < coveredTo) continue;
     if (span.kind !== 'person' && span.kind !== 'company') continue;
     const value = text.slice(span.start,span.end);
     const parts = value.match(words) ?? [];
@@ -24,11 +30,22 @@ export function addAliases(text: string, spans: Candidate[]): void {
       if (!component || component.length < 3 || common.has(key(component))) continue;
       identities.set(key(component),span.kind);
     }
+    if (span.kind === 'person' && parts.length > 1) {
+      const surname = key(parts.at(-1)!);
+      const initials = surnames.get(surname) ?? new Set<string>();
+      initials.add(key(parts[0]![0]!));
+      surnames.set(surname,initials);
+    }
     const following = text.slice(span.end,span.end+90);
     const nickname = /^[ \t]*\([ \t]*(?:(?:doing business as|d\/b\/a|hereinafter)[ \t]+)?["“']([\p{L}][\p{L}\d’-]{1,30})["”'][ \t]*\)/iu.exec(following)?.[1];
     if (nickname && !common.has(key(nickname))) identities.set(key(nickname),span.kind);
   }
   if (!identities.size) return;
+  for (const match of text.matchAll(/(?<![\p{L}\p{N}])(\p{Lu})\.[ \t]+([\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*)/gu)) {
+    if (surnames.get(key(match[2]!))?.has(key(match[1]!))) {
+      spans.push({start:match.index!, end:match.index! + match[0].length, kind:'person',priority:50});
+    }
+  }
   for (const found of text.matchAll(words)) {
     const kind = identities.get(key(found[0]));
     if (kind) spans.push({start:found.index!,end:found.index!+found[0].length,kind,priority:100});
