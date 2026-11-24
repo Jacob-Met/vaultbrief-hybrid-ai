@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import {fixture,providerReply} from './provider-fixture.mjs';
 import { SAMPLE_DOCUMENTS } from '../src/privacy/samples.ts';
 
 const root = resolve(import.meta.dir, '..');
@@ -150,9 +151,6 @@ try {
 // Exercise the production UI and Firebase SDK with disposable configuration.
 // The browser fulfills every provider call locally before any packet can leave.
 async function verifyProviderFixture(browser) {
-  const fixture = {FIREBASE_API_KEY:'fixture-key',FIREBASE_PROJECT_ID:'vaultbrief-fixture',
-    FIREBASE_APP_ID:'1:123456789:web:abcdef1234567890',FIREBASE_AUTH_DOMAIN:'vaultbrief-fixture.firebaseapp.com',
-    FIREBASE_MESSAGING_SENDER_ID:'123456789',FIREBASE_APPCHECK_DEBUG_TOKEN:'fixture-debug-token',FIREBASE_ALLOW_CLOUD:'true'};
   const build = await Bun.build({entrypoints:[join(root,'src/main.ts')],target:'browser',format:'esm',minify:true,
     define:{__VAULTBRIEF_CONFIG__:JSON.stringify(fixture),__VAULTBRIEF_VERSION__:'"fixture"'}});
   assert.ok(build.success,build.logs.join('\n'));
@@ -160,8 +158,7 @@ async function verifyProviderFixture(browser) {
   assets.set('/',{body:await Bun.file(join(root,'dist/web/index.html')).text(),contentType:'text/html'});
   const ctx = await browser.newContext({viewport:{width:1440,height:960},serviceWorkers:'block'});
   const host = 'http://127.0.0.1:48001', bodies = [],unexpected = [];
-  const token = Buffer.from(JSON.stringify({alg:'none',typ:'JWT'})).toString('base64url')+'.'+
-    Buffer.from(JSON.stringify({sub:'test-user',user_id:'test-user',iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.x';
+  
   let offlineProbe = true, externalWhileOffline = 0;
   await ctx.route('**/*',async route => {
     const request = route.request(), u = new URL(request.url()), captured = readRequest(request);
@@ -171,17 +168,9 @@ async function verifyProviderFixture(browser) {
     }
     if (offlineProbe) externalWhileOffline++;
     const respond = body => route.fulfill({json:body,headers:{'access-control-allow-origin':'*'}});
-    if (u.hostname === 'firebaseappcheck.googleapis.com') return respond({token:'fixture-appcheck-token',ttl:'3600s'});
-    if (u.hostname === 'identitytoolkit.googleapis.com') return respond({localId:'test-user',idToken:token,refreshToken:'fixture-refresh',expiresIn:'3600',users:[{localId:'test-user'}]});
-    if (u.hostname === 'firebaseinstallations.googleapis.com') return respond({fid:'c123456789123456789123',refreshToken:'fixture-refresh',authToken:{token:'fixture-installation',expiresIn:'604800s'}});
-    if (u.hostname === 'firebaseremoteconfig.googleapis.com') return respond({state:'NO_CHANGE',entries:{}});
-    if (u.hostname === 'firebasevertexai.googleapis.com' && u.pathname.includes(':generateContent')) {
-      const body = JSON.parse(captured.body), envelope = JSON.parse(body.contents[0].parts[0].text);
-      assert.ok(envelope.document.includes('['),'Expected a masked SDK input');
-      bodies.push({kind:envelope.kind,body:captured.body});
-      return respond({candidates:[{index:0,content:{role:'model',parts:[{text:JSON.stringify({summary:'Fixture model reviewed the masked document.',clauses:[]})}]},finishReason:'STOP'}]});
+    try {return respond(providerReply(request.url(),captured.body,bodies));} catch {
+          unexpected.push(u.hostname+u.pathname); return route.abort('blockedbyclient');
     }
-    unexpected.push(u.hostname+u.pathname); return route.abort('blockedbyclient');
   });
   try {
     const page = await ctx.newPage(); watchPage(page); await page.goto(host);
