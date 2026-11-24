@@ -11,6 +11,7 @@ const secretValues = SAMPLE_DOCUMENTS.flatMap(s => s.sensitiveValues);
 const flags = ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required'];
 const launch = { headless:true, executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium', args:flags };
 const issues = [];
+let noConfigSamples = 0;
 const calls = [];
 const manifest = await Bun.file(join(root,'dist/extension/manifest.json')).json();
 assert.equal(manifest.manifest_version,3);
@@ -112,6 +113,20 @@ try {
   await page.getByRole('button',{name:'Clauses',exact:true}).click();
   await page.locator('.clause').first().click(); await page.locator('.pane-redline').waitFor({state:'visible'});
   await page.getByRole('button',{name:'Source',exact:true}).click();
+  await ctx.setOffline(false);
+  await page.getByRole('switch',{name:'Airplane Mode'}).click();
+  if ((await page.locator('.runtime').innerText()).includes('cloud unavailable')) {
+    await page.getByLabel('Inference mode').selectOption('only_in_cloud');
+    const initialCalls = calls.length;
+    for (const sample of SAMPLE_DOCUMENTS) {
+      await choose(page,sample); await page.getByTestId('cloud-audit').click();
+      await page.waitForFunction(() => !document.querySelector('[data-testid=cloud-audit]').disabled &&
+        document.querySelector('.metric:last-child strong')?.textContent === 'Local rules');
+      assert.match(await page.getByRole('status').innerText(),/not configured|disabled in this build/i);
+      noConfigSamples++;
+    }
+    assert.ok(calls.slice(initialCalls).every(c => c.method === 'GET' && c.url.startsWith(base+'/')));
+  }
   await ctx.close();
   const configured = await verifyProviderFixture(browser);
   // Load the actual packaged extension in Chromium and exercise its side panel.
@@ -124,7 +139,7 @@ try {
   const side = await extension.newPage(); watchPage(side); await side.goto('chrome-extension://'+id+'/'+manifest.side_panel.default_path);
   await side.getByRole('heading',{name:'Audit workbench'}).waitFor(); await runLocal(side,SAMPLE_DOCUMENTS[0]);
   assert.deepEqual(issues,[]);
-  console.log(JSON.stringify({browser:await browser.version(),offlineSamples:SAMPLE_DOCUMENTS.length,...configured,
+  console.log(JSON.stringify({browser:await browser.version(),offlineSamples:SAMPLE_DOCUMENTS.length,noConfigSamples,...configured,
     consoleErrors:issues.length,extensionSidePanel:'loaded',renderer,scriptMsPerIdleFrame,
     desktop:'1920x1080',mobile:'390x844'},null,2));
 } finally {
@@ -183,7 +198,7 @@ async function verifyProviderFixture(browser) {
       await page.getByTestId('wire-toggle').click();
       const event = page.locator('.wire-event').filter({has:page.locator('summary',{hasText:/^SENT/})}).first();
       await event.locator('summary').click();
-      assert.deepEqual(JSON.parse(await event.locator('pre').textContent()),JSON.parse(bodies.at(-1).body),'Wire inspector differs from captured SDK request');
+      assert.equal(await event.locator('pre').textContent(),bodies.at(-1).body,'Wire inspector differs from captured SDK request');
       await page.getByTestId('wire-toggle').click();
     }
     assert.deepEqual(unexpected,[]);
