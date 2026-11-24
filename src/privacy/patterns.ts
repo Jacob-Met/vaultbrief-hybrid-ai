@@ -1,9 +1,10 @@
 import type { PiiKind } from '../core/types';
 import { detectionView } from './fold';
 import { addAliases } from './aliases';
+import { wrappedView } from './wraps';
 export interface Candidate { start: number; end: number; kind: PiiKind; priority: number }
 const legalHeadings = new Set([
-  'governing law', 'exclusive jurisdiction', 'material adverse change', 'force majeure', 'non-disclosure agreement',
+  'tax id', 'member id', 'account number', 'governing law', 'exclusive jurisdiction', 'material adverse change', 'force majeure', 'non-disclosure agreement',
   'intellectual property', 'intellectual property rights', 'contracting parties', 'commercially reasonable efforts',
   'any commercially reasonable efforts', 'limitation of liability', 'confidential information', 'disclosing party',
   'receiving party', 'entire agreement', 'third party', 'third parties', 'data protection', 'mutual indemnification',
@@ -53,6 +54,19 @@ export function candidates(text: string, extra: readonly string[], aliases = fal
       const from = view.starts?.[start] ?? start;
       const end = view.ends?.[start + value.length - 1] ?? start + value.length;
       spans.push({start:from, end, kind, priority:index + 1});
+    }
+  }
+  const wrapped = wrappedView(view.text);
+  if (wrapped) {
+    for (const [index,[kind,pattern]] of patterns.entries()) {
+      if (!['email','ssn','ein','iban','account','identifier','phone'].includes(kind)) continue;
+      if (kind === 'email' && !possibleEmail) continue;
+      for (const match of wrapped.text.matchAll(pattern)) {
+        const value = match[1] ?? match[0];
+        const end = match.index! + match[0].length;
+        const range = wrapped.crossing(end-value.length,end);
+        if (range) spans.push({kind,priority:index+1,start:view.starts?.[range.start] ?? range.start,end:view.ends?.[range.end-1] ?? range.end});
+      }
     }
   }
   if (aliases) addAliases(text,spans);

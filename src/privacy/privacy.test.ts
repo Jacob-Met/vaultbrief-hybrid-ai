@@ -195,3 +195,30 @@ test('ledger optimizations still block account numbers inside longer digit runs'
   expect(readVerifiedEnvelope(prepareVerifiedEnvelope(shield,'custom'))).not.toContain('987654321123');
   expect(verifyOutbound('Ref: 0098765432112300',shield).safe).toBe(false);
 });
+
+test('PDF line-wrap identifiers include original line separators in each reversible span', () => {
+  const fixtures = [
+    ['ssn','123-\r\n   45-6789','Tax ID: '],
+    ['ssn','12\n3-45-\n6789','Tax ID: '],
+    ['email','mira@\nexample.com',''],
+    ['email','mira@exa\nmple.com',''],
+    ['email','mi\nra@example.com',''],
+    ['email','mira\n.calder@example.com',''],
+    ['email','mira@example.\ncom',''],
+    ['iban','GB82\nWEST\n1234 5698 7654 32','IBAN: '],
+    ['iban','GB82 WEST\n1234 5698 7654 32','IBAN: '],
+    ['account','983401\n726540','Account number '],
+    ['account','AB123-\nCD456','Account number '],
+  ] as const;
+  for (const [kind, raw, prefix] of fixtures) {
+    const original = prefix + raw + '\nThe parties retain the right to appeal.';
+    const shield = shieldDocument(original);
+    const entry = shield.entities.find(entity => entity.value === raw);
+    expect(entry?.kind).toBe(kind);
+    expect(entry?.spans).toEqual([{start:prefix.length,end:prefix.length+raw.length}]);
+    expect(shield.masked).toBe(prefix + entry!.token + '\nThe parties retain the right to appeal.');
+    expect(rehydrate(shield.masked,shield)).toBe(original);
+    expect(verifyOutbound(JSON.stringify(raw),shield).safe).toBe(false);
+    expect(readVerifiedEnvelope(prepareVerifiedEnvelope(shield,'custom'))).not.toContain(raw.slice(0,3));
+  }
+});
