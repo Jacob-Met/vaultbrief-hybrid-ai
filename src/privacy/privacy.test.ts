@@ -98,3 +98,63 @@ test('literal encoded values and multiline manual protections are checked at eve
   const deeplyEncoded = '%'+ '25'.repeat(8) + '20';
   expect(verifyOutbound(deeplyEncoded,shield).safe).toBe(false);
 });
+
+test('OCR punctuation and obfuscated emails have original offsets and remain reversible', () => {
+  const privateValues = ['１２３‐４５‑６７８９','nora [at] example [dot] org','eli＠exa\u200bmple．com'];
+  const source = privateValues.join('\n') + '\nThe parties retain the right to appeal.';
+  const shield = shieldDocument(source);
+  expect(shield.entities.map(x=>x.kind)).toEqual(['ssn','email','email']);
+  expect(shield.masked).toEndWith('\nThe parties retain the right to appeal.');
+  expect(rehydrate(shield.masked,shield)).toBe(source);
+  const body = readVerifiedEnvelope(prepareVerifiedEnvelope(shield,'custom'));
+  for (const raw of privateValues) expect(body).not.toContain(raw);
+  for (const raw of ['123-45-6789','eli@example.com','nora [at] example [dot] org']) expect(verifyOutbound(raw,shield).safe).toBe(false);
+});
+
+test('table and footer references protect bounded names, initials aliases and company shorthand', () => {
+  const original = 'Patient: Mira Calder shall receive notice.\nCompany: Rivermark Trading LLC (“RMT”)\n'+
+    'MIRA | Calder | RMT | rivermark\nThe parties shall preserve the annual renewal clause.';
+  const result = shieldDocument(original);
+  expect(result.masked).toContain('shall receive notice.');
+  expect(result.masked).toEndWith('The parties shall preserve the annual renewal clause.');
+  const wire = readVerifiedEnvelope(prepareVerifiedEnvelope(result,'custom'));
+  for (const alias of ['Mira','Calder','RMT','Rivermark']) {
+    expect(wire.toLowerCase()).not.toContain(alias.toLowerCase());
+    expect(verifyOutbound(alias,result).safe).toBe(false);
+  }
+  expect(rehydrate(result.masked,result)).toBe(original);
+});
+
+test('single-word terms have boundaries and minted placeholders remain safe', () => {
+  const original = 'Signed by: Ann Barrett. The annual payment is $40. Protect the word AMT.';
+  const result = shieldDocument(original,{extraSensitive:['AMT']});
+  expect(result.masked).toContain('annual payment');
+  expect(result.masked).toContain('[AMT_01]');
+  expect(verifyOutbound(result.masked,result).safe).toBe(true);
+  expect(verifyOutbound('Ann',result).safe).toBe(false);
+  expect(verifyOutbound('AMT',result).safe).toBe(false);
+  expect(rehydrate(result.masked,result)).toBe(original);
+});
+
+test('accented names and a matching initial in the footer remain reversible', () => {
+  const original = 'Élodie D’Aubigny signed.\nFooter | É. D’Aubigny | D’AUBIGNY\nThe notice period is thirty days.';
+  const result = shieldDocument(original);
+  expect(result.masked).not.toContain('É.');
+  expect(result.masked).not.toContain('Élodie');
+  expect(result.masked).not.toContain('AUBIGNY');
+  expect(result.masked).toContain('The notice period is thirty days.');
+  expect(rehydrate(result.masked,result)).toBe(original);
+  expect(verifyOutbound(result.masked,result).safe).toBe(true);
+});
+
+test('company suffixes and address components retain their ordinary meaning elsewhere', () => {
+  const original = 'Pinecrest Trading LLC moves to 15 Yellow Lane.\nNo trading is permitted in either lane.';
+  const result = shieldDocument(original);
+  expect(result.masked).toContain('No trading is permitted in either lane.');
+  expect(rehydrate(result.masked,result)).toBe(original);
+});
+
+test('explicitly marked substrings remain blocked inside longer words', () => {
+  const shield = shieldDocument('Use vendor codename selen.', {extraSensitive:['selen']});
+  expect(verifyOutbound('selenium',shield).safe).toBe(false);
+});
