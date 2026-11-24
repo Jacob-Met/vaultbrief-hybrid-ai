@@ -14,14 +14,6 @@ const launch = { headless:true, executablePath:process.env.CHROMIUM_PATH || '/us
 const issues = [];
 let noConfigSamples = 0;
 const calls = [];
-const manifest = await Bun.file(join(root,'dist/extension/manifest.json')).json();
-assert.equal(manifest.manifest_version,3);
-assert.deepEqual([...manifest.permissions].sort(),['contextMenus','sidePanel']);
-assert.deepEqual(manifest.host_permissions ?? [],[]);
-for (const path of [manifest.side_panel.default_path,manifest.background.service_worker,'main.js','main.css']) {
-  await access(join(root,'dist/extension',path));
-}
-await access(join(root,'dist/web/index.html'));
 await mkdir(out,{recursive:true});
 
 function assertPrivate(text, label) {
@@ -50,11 +42,34 @@ async function confirmMaskedReview(page) {
 async function runLocal(page,sample) {
   await choose(page,sample);
   await page.getByRole('button',{name:'Run local review'}).click();
-  await page.waitForFunction(() => document.querySelector('.metric:last-child strong')?.textContent === 'Local rules' &&
+  await page.waitForFunction(() => document.querySelector('.telemetry .metric:last-child strong')?.textContent === 'Local rules' &&
     Boolean(document.querySelector('.clauses button')) && !document.querySelector('.local-review').disabled);
   const text = await page.locator('.prose').textContent();
   assertPrivate(text,'masked source');
   assert.ok(text.includes('[') && (await page.locator('.review-summary p').innerText()).length > 12);
+}
+async function verifyFileImports(page) {
+  const text = 'Send notices to mira.calder@example.com.';
+  const stream = 'BT /F1 12 Tf 10 100 Td ('+text+') Tj ET';
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream'];
+  let pdf = '%PDF-1.4\n';
+  const offsets = ['0000000000 65535 f '];
+  for (const [i,object] of objects.entries()) {
+    offsets.push(String(pdf.length).padStart(10,'0')+' 00000 n ');
+    pdf += (i+1)+' 0 obj\n'+object+'\nendobj\n';
+  }
+  const xref = pdf.length;
+  pdf += 'xref\n0 6\n'+offsets.join('\n')+'\ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF';
+  for (const file of [{name:'Offline text.txt',mimeType:'text/plain',buffer:Buffer.from(text)},
+      {name:'Offline PDF.pdf',mimeType:'application/pdf',buffer:Buffer.from(pdf)}]) {
+    await page.locator('input[type=file]').setInputFiles(file);
+    await page.getByRole('heading',{name:file.name.split('.')[0],exact:true}).waitFor();
+    const masked = await page.locator('.prose').textContent();
+    assert.ok(masked.includes('Send notices') && masked.includes('[EMAIL_'));
+    assertPrivate(masked,file.name+' imported source');
+  }
 }
 function readRequest(request) {
   assertPrivate(request.url(),'request URL');
@@ -62,17 +77,35 @@ function readRequest(request) {
   assertPrivate(JSON.stringify(request.headers()), 'request headers');
   return {url:request.url(),method:request.method(),body:request.postData() || ''};
 }
-const server = Bun.spawn([process.execPath,'scripts/serve.ts'],{cwd:root,
-  env:{...process.env,PORT:process.env.PORT || '0'},stdout:'pipe',stderr:'inherit'});
-let browser, profile, extension;
+const report = {status:'running',stage:'package preflight',startedAt:new Date().toISOString(),
+  screenshots:[],consoleErrors:null};
+const saveReport = () => Bun.write(join(out,'browser-verification.json'),JSON.stringify(report,null,2)+'\n');
+await saveReport();
+let browser, profile, extension, server;
 try {
+  const manifest = await Bun.file(join(root,'dist/extension/manifest.json')).json();
+  assert.equal(manifest.manifest_version,3);
+  assert.deepEqual([...manifest.permissions].sort(),['contextMenus','sidePanel']);
+  assert.deepEqual(manifest.host_permissions ?? [],[]);
+  for (const path of [manifest.side_panel.default_path,manifest.background.service_worker,'main.js','main.css','pdf.worker.min.mjs']) {
+    await access(join(root,'dist/extension',path));
+  }
+  await access(join(root,'dist/web/index.html'));
+  await access(join(root,'dist/web/pdf.worker.min.mjs'));
+  report.stage = 'preview startup';
+  server = Bun.spawn([process.execPath,'scripts/serve.ts'],{cwd:root,
+  env:{...process.env,PORT:process.env.PORT || '0'},stdout:'pipe',stderr:'inherit'});
   const line = await Promise.race([server.stdout.getReader().read().then(r => new TextDecoder().decode(r.value)),
     Bun.sleep(7000).then(() => {throw Error('Local preview did not start');})]);
   const base = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
   assert.ok(base,'Preview must bind a local loopback port');
+  report.stage = 'Chromium startup';
   browser = await chromium.launch(launch);
+  report.stage = 'offline web workbench';
   const ctx = await browser.newContext({viewport:{width:1920,height:1080},deviceScaleFactor:1});
-  ctx.on('request',request => calls.push(readRequest(request)));
+  ctx.on('request',request => {
+    try {calls.push(readRequest(request));} catch (error) {issues.push(error.message);}
+  });
   await ctx.addInitScript(() => {
     globalThis.__vaultbriefDrawCount = 0;
     for (const type of [globalThis.WebGLRenderingContext,globalThis.WebGL2RenderingContext]) {
@@ -91,11 +124,7 @@ try {
   // Refuse any external destination, even if the release build was configured with real credentials.
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => {issues.push('Unexpected network destination in local QA');return route.abort();});
   await page.goto(base); await page.getByRole('heading',{name:'Audit workbench'}).waitFor();
-  await page.evaluate(async () => {
-    if (!('serviceWorker' in navigator)) throw Error('Offline application shell is unavailable');
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
-  });
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller),undefined,{timeout:30000});
   assert.equal(await page.getByRole('switch',{name:'Airplane Mode'}).getAttribute('aria-checked'),'true');
   assert.equal(await page.getByTestId('cloud-audit').isDisabled(),true);
   await ctx.setOffline(true);
@@ -103,6 +132,7 @@ try {
   await page.getByRole('heading',{name:'Audit workbench'}).waitFor();
   const start = calls.length;
   for (const sample of SAMPLE_DOCUMENTS) await runLocal(page,sample);
+  await verifyFileImports(page);
   assert.equal(calls.slice(start).filter(r => !r.url.startsWith(base+'/') || r.method !== 'GET').length,0,'Offline document interactions attempted network egress');
   await runLocal(page,SAMPLE_DOCUMENTS[0]);
   const token = page.locator('.token').first();
@@ -118,6 +148,7 @@ try {
   const download = await d; assertPrivate(await Bun.file(await download.path()).text(),'anonymized memo');
   await page.evaluate(() => {document.activeElement?.blur();window.scrollTo(0,0);});
   await page.screenshot({path:join(out,'desktop-1920x1080.png')});
+  report.screenshots.push('desktop-1920x1080.png');
   const cdp = await ctx.newCDPSession(page); await cdp.send('Performance.enable');
   const before = await cdp.send('Performance.getMetrics');
   await page.evaluate(() => new Promise(resolve => {let n = 0; const tick = () => ++n === 60 ? resolve() : requestAnimationFrame(tick); requestAnimationFrame(tick);}));
@@ -133,6 +164,7 @@ try {
   await page.setViewportSize({width:390,height:844}); await page.evaluate(() => window.scrollTo(0,0));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true,'Mobile horizontal overflow');
   await page.screenshot({path:join(out,'mobile-390x844.png')});
+  report.screenshots.push('mobile-390x844.png');
   await page.getByRole('button',{name:'Clauses',exact:true}).click();
   await page.locator('.clause').first().click(); await page.locator('.pane-redline').waitFor({state:'visible'});
   await page.getByRole('button',{name:'Source',exact:true}).click();
@@ -144,15 +176,17 @@ try {
     for (const sample of SAMPLE_DOCUMENTS) {
       await choose(page,sample); await confirmMaskedReview(page); await page.getByTestId('cloud-audit').click();
       await page.waitForFunction(() => !document.querySelector('[data-testid=cloud-audit]').disabled &&
-        document.querySelector('.metric:last-child strong')?.textContent === 'Local rules');
+        document.querySelector('.telemetry .metric:last-child strong')?.textContent === 'Local rules');
       assert.match(await page.getByRole('status').innerText(),/not configured|disabled in this build/i);
       noConfigSamples++;
     }
     assert.ok(calls.slice(initialCalls).every(c => c.method === 'GET' && c.url.startsWith(base+'/')));
   }
   await ctx.close();
+  report.stage = 'mocked SDK audit';
   const configured = await verifyProviderFixture(browser);
   // Load the actual packaged extension in Chromium and exercise its side panel.
+  report.stage = 'extension side panel';
   profile = await mkdtemp(join(tmpdir(),'vaultbrief-chrome-'));
   const unpacked = join(root,'dist/extension');
   extension = await chromium.launchPersistentContext(profile,{...launch,
@@ -162,11 +196,19 @@ try {
   const side = await extension.newPage(); watchPage(side); await side.goto('chrome-extension://'+id+'/'+manifest.side_panel.default_path);
   await side.getByRole('heading',{name:'Audit workbench'}).waitFor(); await runLocal(side,SAMPLE_DOCUMENTS[0]);
   assert.deepEqual(issues,[]);
-  console.log(JSON.stringify({browser:await browser.version(),offlineSamples:SAMPLE_DOCUMENTS.length,noConfigSamples,...configured,
+  Object.assign(report,{status:'passed',stage:'complete',browser:await browser.version(),offlineSamples:SAMPLE_DOCUMENTS.length,noConfigSamples,...configured,
     consoleErrors:issues.length,extensionSidePanel:'loaded',renderer,appDrawCalls,scriptMsPerIdleFrame,
-    desktop:'1920x1080',mobile:'390x844'},null,2));
+    offlineImports:['txt','pdf'],desktop:'1920x1080',mobile:'390x844'});
+  console.log(JSON.stringify(report,null,2));
+} catch (error) {
+  report.status = 'failed';
+  const lines = String(error.message || error).split('\n').filter(Boolean);
+  report.reason = (lines.find(line => line.includes('FATAL:')) || lines[0] || 'Verification failed').slice(0,700);
+  throw error;
 } finally {
-  await extension?.close(); await browser?.close(); server.kill();
+  report.finishedAt = new Date().toISOString();
+  await saveReport();
+  await extension?.close(); await browser?.close(); server?.kill();
   if (profile) await rm(profile,{recursive:true,force:true});
 }
 
@@ -221,7 +263,7 @@ async function verifyProviderFixture(browser) {
     assert.equal(await page.getByTestId('cloud-audit').isDisabled(),true);
     for (const sample of SAMPLE_DOCUMENTS) {
       await choose(page,sample); await confirmMaskedReview(page); await page.getByTestId('cloud-audit').click();
-      await page.waitForFunction(() => document.querySelector('.metric:last-child strong')?.textContent === 'Cloud model',{},{timeout:18000});
+      await page.waitForFunction(() => document.querySelector('.telemetry .metric:last-child strong')?.textContent === 'Cloud model',{},{timeout:18000});
       assert.equal(bodies.at(-1)?.kind,sample.kind);
       await page.getByTestId('wire-toggle').click();
       const event = page.locator('.wire-event').filter({has:page.locator('summary',{hasText:/^SENT/})}).first();
