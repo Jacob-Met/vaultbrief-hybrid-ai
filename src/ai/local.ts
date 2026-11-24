@@ -1,3 +1,4 @@
+import { assertAnchoredEdit } from './anchors';
 import type { AuditResult, DocumentKind, RiskClause, Severity } from '../core/types';
 
 interface ReviewRule {
@@ -69,12 +70,18 @@ export function analyzeLocally(masked: string, kind: DocumentKind): AuditResult 
   const clauses: RiskClause[] = [];
   const billing = kind === 'eob' || (kind === 'custom' && /(?:patient|insurance|coverage|claim number|benefits|facility fee|provider bill)/i.test(masked));
   // Keep offsets in UTF-16, the same indexing scheme as String.slice and the editor.
-  const sentences = masked.matchAll(/[^\n.!?]+(?:[.!?]+(?=\s|$)|(?=[\n]|$))|[^\n]+?(?:[.!?](?=\s|$)|(?=[\n]|$))/gu);
+  // A PDF line wrap has the same UTF-16 width in this search view. Hard page
+  // and paragraph breaks remain boundaries; every edit still quotes raw source.
+  const searchView = masked.replace(/(?<=[^.!?\r\n\f\u2028\u2029])(?:\r\n|[\n\r\u2028])(?=[ \t]*\p{Ll})/gu, s => ' '.repeat(s.length))
+    .replace(/[\r\f\u2028\u2029]/g, '\n');
+  const sentences = searchView.matchAll(/[^\n.!?]+(?:[.!?]+(?=\s|$)|(?=[\n]|$))|[^\n]+?(?:[.!?](?=\s|$)|(?=[\n]|$))/gu);
   for (const sentence of sentences) {
-    const original = sentence[0].trim();
-    const rule = rules.find(candidate => (!candidate.billingOnly || billing) && candidate.match.test(original));
+    const start = sentence.index + sentence[0].length - sentence[0].trimStart().length;
+    const original = masked.slice(start, start + sentence[0].trim().length);
+    const folded = original.normalize('NFKC').replace(/\u00ad/g, '').replace(/\s+/g, ' ');
+    const joined = original.normalize('NFKC').replace(/[-\u00ad][ \t]*[\r\n\u2028]+[ \t]*(?=\p{Ll})/gu, '').replace(/\s+/g, ' ');
+    const rule = rules.find(candidate => (!candidate.billingOnly || billing) && (candidate.match.test(folded) || candidate.match.test(joined)));
     if (!rule || original.length < 8) continue;
-    const start = sentence.index + sentence[0].indexOf(original);
     clauses.push({id: 'local-' + start, title: rule.title, category: rule.category, severity: rule.severity,
       score: rule.score, original, replacement: rule.severity === 'clean' ? original : rule.replacement, rationale: rule.rationale,
       reference: 'Line ' + (masked.slice(0, start).split('\n').length), start, end: start + original.length});
@@ -106,19 +113,17 @@ export function analyzeLocally(masked: string, kind: DocumentKind): AuditResult 
     route: 'local-rules', elapsedMs: performance.now() - startTime, model: 'Local Hybrid Demo · clause rules'};
 }
 
-export function applyExactReplacements(masked: string, clauses: readonly RiskClause[], acceptedIds: readonly string[]): string {
+export function applyExactReplacements(masked: string, clauses: readonly RiskClause[], acceptedIds: readonly string[], renderText: (text: string) => string = text => text): string {
   const ids = new Set(acceptedIds);
   const selected = clauses.filter(clause => ids.has(clause.id)).sort((a, b) => a.start - b.start);
   if (selected.length !== ids.size) throw new Error('A selected edit does not belong to this audit.');
   let cursor = 0;
   const result: string[] = [];
   for (const clause of selected) {
-    if (!Number.isSafeInteger(clause.start) || !Number.isSafeInteger(clause.end) || clause.start < cursor ||
-      clause.end <= clause.start || clause.end > masked.length || masked.slice(clause.start, clause.end) !== clause.original) {
-      throw new Error('A selected edit overlaps another edit or its original passage has changed.');
-    }
-    result.push(masked.slice(cursor, clause.start), clause.replacement);
+    if (clause.start < cursor) throw new Error('Two selected edits overlap.');
+    assertAnchoredEdit(masked, clause);
+    result.push(renderText(masked.slice(cursor, clause.start)), renderText(clause.replacement));
     cursor = clause.end;
   }
-  return result.join('') + masked.slice(cursor);
+  return result.join('') + renderText(masked.slice(cursor));
 }
