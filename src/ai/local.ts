@@ -1,0 +1,82 @@
+import type { AuditResult, DocumentKind, RiskClause, Severity } from '../core/types';
+
+interface ReviewRule {
+  match: RegExp;
+  title: string;
+  category: string;
+  severity: Severity;
+  score: number;
+  rationale: string;
+  replacement: string;
+}
+const rules: ReviewRule[] = [
+  {match: /indemnif|hold harmless/i, title: 'Indemnity exposure', category: 'Liability', severity: 'critical', score: 88,
+    rationale: 'Check who bears defense costs and whether the obligation extends beyond claims caused by the responsible party.',
+    replacement: 'Each party will indemnify the other against third-party claims to the extent caused by its own material breach, negligence, or willful misconduct, with prompt notice and a reasonable opportunity to defend.'},
+  {match: /(?:assign|transfer|own|vest).{0,100}(?:intellectual property|inventions?|work product|all rights)|(?:intellectual property|inventions?|work product).{0,100}(?:assign|transfer|own|vest)|works? (?:made )?for hire/i, title: 'Ownership of existing work', category: 'Intellectual property', severity: 'critical', score: 92,
+    rationale: 'Broad assignment language can capture tools and inventions created independently of this engagement.',
+    replacement: 'Each party retains its pre-existing and independently developed intellectual property. Ownership of specifically commissioned deliverables transfers only as expressly identified in a signed statement of work.'},
+  {match: /(?:automatic(?:ally)?|successive|evergreen).{0,65}(?:renew|extend|term)|(?:renew|extend).{0,50}(?:automatic|successive)/i, title: 'Automatic renewal', category: 'Term & notice', severity: 'caution', score: 72,
+    rationale: 'A missed notice window can commit the parties to another term. Confirm when notice is due and how it must be delivered.',
+    replacement: 'The term expires on its stated end date. Renewal requires written agreement by both parties after they review the proposed term, pricing, and notice requirements.'},
+  {match: /unlimited liability|without (?:any )?(?:limit|cap)|uncapped|no (?:limit|cap) on.{0,40}liabilit/i, title: 'Uncapped exposure', category: 'Liability', severity: 'critical', score: 86,
+    rationale: 'The potential obligation may exceed the value of the transaction. Review the cap and any negotiated exceptions.',
+    replacement: 'The parties will specify a mutual aggregate liability cap and expressly list any narrowly defined exceptions in a signed schedule.'},
+  {match: /perpetu(?:al|ity)|(?:confidentiality|obligations?).{0,80}(?:indefinitely|without expiration)|in perpetuum/i, title: 'Open-ended obligations', category: 'Confidentiality', severity: 'caution', score: 68,
+    rationale: 'Review whether ordinary confidential material needs the same protection period as a qualifying trade secret.',
+    replacement: 'The parties will agree a defined protection period for ordinary confidential information. Trade secrets remain protected for as long as they qualify under applicable law.'},
+  {match: /(?:operating (?:expenses|costs)|common.area maintenance|capital (?:costs|improvements|expenditures)|pass.through|all repairs|structural repairs)/i, title: 'Unbounded property charges', category: 'Lease costs', severity: 'caution', score: 75,
+    rationale: 'Check which costs the tenant bears, what records support them, and whether exceptional building work is excluded.',
+    replacement: 'The tenant will pay only its documented share of agreed operating expenses. Capital improvements and structural repairs require a separate written agreement; the tenant may inspect supporting records.'},
+  {match: /(?:personally guarantees?|personal guarant(?:ee|y)|jointly and severally liable)/i, title: 'Personal guarantee', category: 'Lease security', severity: 'critical', score: 90,
+    rationale: 'A personal guarantee can extend the obligation beyond the named tenant. Review its scope, cap, and release conditions.',
+    replacement: 'Any guarantee must be documented separately and identify the guarantor, maximum exposure, end date, and conditions for release.'},
+  {match: /(?:out.of.network|balance bill|not covered|non.covered|deni(?:ed|al)|duplicate (?:charge|bill)|administrative fee|processing fee|facility fee)/i, title: 'Charge requires reconciliation', category: 'Billing review', severity: 'caution', score: 73,
+    rationale: 'Compare the item with the provider bill, plan explanation, and any supporting claim records before treating it as payable.',
+    replacement: 'Review requested: please itemize this charge, identify the coverage or adjustment applied, and explain how to request reconsideration.'},
+  {match: /(?:late (?:fee|charge)|non.refundable|unilateral(?:ly)?|sole discretion|without (?:prior )?notice|without (?:the )?(?:other party.s )?consent)/i, title: 'One-sided discretion or fee', category: 'Commercial terms', severity: 'caution', score: 70,
+    rationale: 'Check whether changes or charges can apply without advance notice, an agreed limit, or an opportunity to object.',
+    replacement: 'Material changes and non-standard charges require advance written notice and mutual agreement before they take effect.'},
+  {match: /(?:patient responsibility|amount (?:owed|due)|you (?:may )?owe|member responsibility)/i, title: 'Verify member responsibility', category: 'Billing review', severity: 'caution', score: 55,
+    rationale: 'An explanation of benefits records a claim decision. Reconcile the listed amount with the provider’s itemized statement and prior payments.',
+    replacement: 'Review requested: please reconcile the stated member responsibility with the allowed amount, insurer payment, adjustments, and payments already received.'},
+];
+
+export function analyzeLocally(masked: string, kind: DocumentKind): AuditResult {
+  const startTime = performance.now();
+  const clauses: RiskClause[] = [];
+  // Keep offsets in UTF-16, the same indexing scheme as String.slice and the editor.
+  const sentences = masked.matchAll(/[^\n.!?]+(?:[.!?]+(?=\s|$)|(?=[\n]|$))|[^\n]+?(?:[.!?](?=\s|$)|(?=[\n]|$))/gu);
+  for (const sentence of sentences) {
+    const original = sentence[0].trim();
+    const rule = rules.find(candidate => candidate.match.test(original));
+    if (!rule || original.length < 8) continue;
+    const start = sentence.index + sentence[0].indexOf(original);
+    clauses.push({id: 'local-' + start, title: rule.title, category: rule.category, severity: rule.severity,
+      score: rule.score, original, replacement: rule.replacement, rationale: rule.rationale,
+      reference: 'Line ' + (masked.slice(0, start).split('\n').length), start, end: start + original.length});
+    if (clauses.length === 100) break;
+  }
+  const count = clauses.length;
+  const topic = kind === 'eob' ? 'billing' : 'document';
+  return {clauses, summary: count ? count + ' ' + topic + ' passage' + (count === 1 ? ' merits' : 's merit') + ' closer review.'
+    : 'No configured review rule matched this document. Other issues may still warrant review.',
+    route: 'local-rules', elapsedMs: performance.now() - startTime, model: 'Local Hybrid Demo · clause rules'};
+}
+
+export function applyExactReplacements(masked: string, clauses: readonly RiskClause[], acceptedIds: readonly string[]): string {
+  const ids = new Set(acceptedIds);
+  const selected = clauses.filter(clause => ids.has(clause.id)).sort((a, b) => a.start - b.start);
+  if (selected.length !== ids.size) throw new Error('A selected edit does not belong to this audit.');
+  let cursor = 0;
+  const result: string[] = [];
+  for (const clause of selected) {
+    if (!Number.isSafeInteger(clause.start) || !Number.isSafeInteger(clause.end) || clause.start < cursor ||
+      clause.end <= clause.start || clause.end > masked.length || masked.slice(clause.start, clause.end) !== clause.original) {
+      throw new Error('A selected edit overlaps another edit or its original passage has changed.');
+    }
+    result.push(masked.slice(cursor, clause.start), clause.replacement);
+    cursor = clause.end;
+  }
+  return result.join('') + masked.slice(cursor);
+}
