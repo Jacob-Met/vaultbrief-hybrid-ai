@@ -66,6 +66,20 @@ try {
   browser = await chromium.launch(launch);
   const ctx = await browser.newContext({viewport:{width:1920,height:1080},deviceScaleFactor:1});
   ctx.on('request',request => calls.push(readRequest(request)));
+  await ctx.addInitScript(() => {
+    globalThis.__vaultbriefDrawCount = 0;
+    for (const type of [globalThis.WebGLRenderingContext,globalThis.WebGL2RenderingContext]) {
+      if (!type) continue;
+      for (const method of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced','drawRangeElements']) {
+        const descriptor = Object.getOwnPropertyDescriptor(type.prototype,method);
+        if (typeof descriptor?.value !== 'function') continue;
+        Object.defineProperty(type.prototype,method,{...descriptor,value:function (...args) {
+          globalThis.__vaultbriefDrawCount++;
+          return descriptor.value.apply(this,args);
+        }});
+      }
+    }
+  });
   const page = await ctx.newPage(); watchPage(page);
   // Refuse any external destination, even if the release build was configured with real credentials.
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => {issues.push('Unexpected network destination in local QA');return route.abort();});
@@ -103,6 +117,7 @@ try {
   const after = await cdp.send('Performance.getMetrics');
   const metric = (m,k) => m.metrics.find(x => x.name === k)?.value ?? 0;
   const scriptMsPerIdleFrame = 1000*(metric(after,'ScriptDuration')-metric(before,'ScriptDuration'))/60;
+  const appDrawCalls = await page.evaluate(() => globalThis.__vaultbriefDrawCount);
   const renderer = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -141,7 +156,7 @@ try {
   await side.getByRole('heading',{name:'Audit workbench'}).waitFor(); await runLocal(side,SAMPLE_DOCUMENTS[0]);
   assert.deepEqual(issues,[]);
   console.log(JSON.stringify({browser:await browser.version(),offlineSamples:SAMPLE_DOCUMENTS.length,noConfigSamples,...configured,
-    consoleErrors:issues.length,extensionSidePanel:'loaded',renderer,scriptMsPerIdleFrame,
+    consoleErrors:issues.length,extensionSidePanel:'loaded',renderer,appDrawCalls,scriptMsPerIdleFrame,
     desktop:'1920x1080',mobile:'390x844'},null,2));
 } finally {
   await extension?.close(); await browser?.close(); server.kill();
