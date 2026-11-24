@@ -22,3 +22,13 @@ test('a related-clause finding references only a passage that exists', () => {
   expect(together.clauses[1]!.rationale).toContain('See also line 1');
   expect(applyExactReplacements(text, together.clauses, [together.clauses[0]!.id])).toContain('Supplier may increase fees without advance notice.');
 });
+test('safeguards and document context keep the risk assessment grounded', () => {
+  const safe = 'This agreement shall not automatically renew.';
+  const protection = analyzeLocally(safe, 'msa');
+  expect(protection.clauses[0]?.severity).toBe('clean');
+  expect(protection.clauses[0]?.replacement).toBe(safe);
+  expect(analyzeLocally('Permission was denied.', 'nda').clauses).toHaveLength(0);
+  const lease = analyzeLocally('Landlord may pass through capital improvements without cap.\nThe undersigned personally guarantees the lease.', 'lease');
+  expect(lease.clauses[0]?.category).toBe('Lease costs');
+  expect(lease.clauses[1]?.rationale).toContain('See line 1');
+});
