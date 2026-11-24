@@ -56,5 +56,6 @@ console.log(JSON.stringify({
   route, calls:calls.map(r=>r.path), unexpected, rawMatches:calls.filter(r=>r.body.includes(raw)).length,
   exact:!!model && wire.some(e=>e.status==='sent'&&e.payload===model.body),
   fields:write ? Object.keys(write.update.fields).sort():[], scope:write?.update.name.includes('/users/fixture-user/audits/')||false,
+  highestRiskScore:write?.update.fields.highestRiskScore?.integerValue,
   serverTime:write?.updateTransforms[0]?.fieldPath, leakedMemo:db?.body.includes(clause)||false
 }));

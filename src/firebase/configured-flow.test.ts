@@ -22,7 +22,8 @@ test('configured SDK flow confines model input and metadata and respects cancell
   expect(complete.exact).toBe(true);
   expect(complete.scope).toBe(true);
   expect(complete.serverTime).toBe('createdAt');
-  expect(complete.fields).toEqual(['cautionCount','criticalCount','riskCount','route','schemaVersion','tokenCount']);
+  expect(Number(complete.highestRiskScore)).toBe(70);
+  expect(complete.fields).toEqual(['cautionCount','criticalCount','highestRiskScore','riskCount','route','schemaVersion','tokenCount']);
   expect(complete.leakedMemo).toBe(false);
   const cancelled = await run(['--cancel']);
   expect(cancelled.route).toBe('aborted');

@@ -111,7 +111,8 @@ export async function runCloudReview(envelope: VerifiedEnvelope, options: AuditO
         const db = await import('firebase/firestore/lite');
         requireCloud(options);
         await db.addDoc(db.collection(db.getFirestore(app), 'users', user.uid, 'audits'), {
-          schemaVersion: 1, riskCount: audit.clauses.length, criticalCount: audit.clauses.filter(c => c.severity === 'critical').length,
+          schemaVersion: 1, riskCount: audit.clauses.length, highestRiskScore: Math.max(0, ...audit.clauses.map(c => c.score)),
+          criticalCount: audit.clauses.filter(c => c.severity === 'critical').length,
           cautionCount: audit.clauses.filter(c => c.severity === 'caution').length,
           tokenCount: Math.max(0, Math.min(100_000, Math.trunc(tokenCount))), route: 'cloud', createdAt: db.serverTimestamp()
         });
