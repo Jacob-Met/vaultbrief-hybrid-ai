@@ -1,8 +1,10 @@
 import type { PiiKind } from '../core/types';
+import { detectionView } from './fold';
 export interface Candidate { start: number; end: number; kind: PiiKind; priority: number }
 const patterns: [PiiKind, RegExp][] = [
   ['custom', /\[[A-Z][A-Z0-9_]{1,63}\]/g],
   ['email', /[\p{L}\d.!#$%&'*+/=?^_\x60{|}~-]{1,64}@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+/gu],
+  ['email', /[\p{L}\d._%+-]{1,64}[ \t]*(?:\[at\]|\(at\)|@)[ \t]*[\p{L}\d-]+(?:(?:[ \t]*(?:\[dot\]|\(dot\))[ \t]*|[ \t]+\.[ \t]+|\.)[\p{L}\d-]+)+/giu],
   ['address', /\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+[ \t]+){1,6}(?:Avenue|Ave|Street|St|Road|Rd|Lane|Ln|Court|Ct|Drive|Dr|Boulevard|Blvd|Way|Place|Pl)\b\.?(?:[,\s]+(?:Suite|Apt|Unit|#)\s*[\w-]+)?(?:,[ \t]+[A-Za-z .'-]+,[ \t]+[A-Z]{2}[ \t]+\d{5}(?:-\d{4})?)?/gi],
   ['iban', /\b[A-Z]{2}\d{2}(?:[ \t]?[A-Z0-9]{4}){2,7}(?:[ \t]?[A-Z0-9]{1,3})?\b/g],
   ['ssn', /\b\d{3}[- ]\d{2}[- ]\d{4}\b/g],
@@ -29,12 +31,15 @@ export function candidates(text: string, extra: readonly string[]): Candidate[] 
       start = text.indexOf(value, start + value.length);
     }
   }
+  const view = detectionView(text);
   for (const [index, [kind, pattern]] of patterns.entries()) {
-    for (const match of text.matchAll(pattern)) {
+    for (const match of view.text.matchAll(pattern)) {
       const value = match[1] ?? match[0];
       if (kind === 'person' && /^(?:Effective|Dated|Signed|From|To|Attn|Dear|Witness|By) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*$/i.test(value)) continue;
       const start = match.index! + match[0].length - value.length;
-      spans.push({ start, end:start + value.length, kind, priority:index + 1 });
+      const from = view.starts?.[start] ?? start;
+      const end = view.ends?.[start + value.length - 1] ?? start + value.length;
+      spans.push({start:from, end, kind, priority:index + 1});
     }
   }
   return spans.sort((a,b) => a.start - b.start || b.end - a.end || a.priority - b.priority);

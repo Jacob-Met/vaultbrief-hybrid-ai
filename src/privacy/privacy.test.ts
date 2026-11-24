@@ -98,3 +98,15 @@ test('literal encoded values and multiline manual protections are checked at eve
   const deeplyEncoded = '%'+ '25'.repeat(8) + '20';
   expect(verifyOutbound(deeplyEncoded,shield).safe).toBe(false);
 });
+
+test('OCR punctuation and obfuscated emails have original offsets and remain reversible', () => {
+  const privateValues = ['１２３‐４５‑６７８９','nora [at] example [dot] org','eli＠exa\u200bmple．com'];
+  const source = privateValues.join('\n') + '\nThe parties retain the right to appeal.';
+  const shield = shieldDocument(source);
+  expect(shield.entities.map(x=>x.kind)).toEqual(['ssn','email','email']);
+  expect(shield.masked).toEndWith('\nThe parties retain the right to appeal.');
+  expect(rehydrate(shield.masked,shield)).toBe(source);
+  const body = readVerifiedEnvelope(prepareVerifiedEnvelope(shield,'custom'));
+  for (const raw of privateValues) expect(body).not.toContain(raw);
+  for (const raw of ['123-45-6789','eli@example.com','nora [at] example [dot] org']) expect(verifyOutbound(raw,shield).safe).toBe(false);
+});

@@ -1,8 +1,9 @@
 import type { PiiKind, WireVerification } from '../core/types';
 import { candidates } from './patterns';
+import { foldIdentity } from './fold';
 
 export function canonical(text: string): string {
-  return text.normalize('NFKC')
+  return foldIdentity(text)
     .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
     .replace(/\s+/g, ' ').trim().toLowerCase();
 }
