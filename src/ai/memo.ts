@@ -1,15 +1,16 @@
 import type { MemoOptions } from '../core/types';
-import { rehydrate } from '../privacy';
+import { rehydrate, verifyOutbound } from '../privacy';
 import { applyExactReplacements } from './local';
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c =>
   ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]!));
 
-// Encode punctuation as character references so dynamic prose cannot become Markdown
-// HTML, images, links, block syntax, or executable content in a downstream renderer.
+// Keep prose, addresses and decimal amounts readable in the Markdown source.
+// Escape active Markdown delimiters and HTML rather than accepting model markup.
 function markdown(s: string): string {
-  return s.split(/\r?\n/).map(line => line.replace(/^\s+/, '').replace(/[&<>"'!*#()+.\-:\[\\\]^_`{|}~]/g,
-    c => '&#' + c.charCodeAt(0) + ';')).join('  \n');
+  return s.split(/\r?\n/).map(line => line.trimStart().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/[\\`*_{}\[\]#!|~]/g, char => '\\' + char)
+    .replace(/^([=+-])/, '\\$1').replace(/^(\d+)([.)])(?=\s)/, '$1\\$2')).join('  \n');
 }
 
 export function exportMemo(options: MemoOptions): {content: string; mime: string; filename: string} {
@@ -27,6 +28,9 @@ export function exportMemo(options: MemoOptions): {content: string; mime: string
       [accepted.has(c.id) ? 'Accepted replacement' : 'Proposed replacement', localText(c.replacement)]
     ]
   }));
+  if (anonymized && !verifyOutbound(JSON.stringify([title, description, audit.summary, sections, reviewed]), shield).safe) {
+    throw new Error('A generated finding contains an identifier. Review the masked document before anonymized export.');
+  }
   if (options.format === 'md') {
     const blocks = sections.map(s => '### ' + markdown(s.title) + '\n\n' +
       s.lines.map(([label, value]) => '**' + label + '**  \n' + markdown(value!)).join('\n\n'));
