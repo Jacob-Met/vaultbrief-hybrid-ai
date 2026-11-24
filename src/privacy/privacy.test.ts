@@ -158,3 +158,40 @@ test('explicitly marked substrings remain blocked inside longer words', () => {
   const shield = shieldDocument('Use vendor codename selen.', {extraSensitive:['selen']});
   expect(verifyOutbound('selenium',shield).safe).toBe(false);
 });
+
+test('legal headings retain operative meaning while adjacent party names stay masked', () => {
+  const headings = ['Governing Law and Exclusive Jurisdiction', 'Material Adverse Change and Force Majeure',
+    'Intellectual Property Rights', 'Any Commercially Reasonable Efforts shall suffice.'];
+  const source = headings.join('\n') + '\nRaven & Oaks LLP shall give notice.';
+  const result = shieldDocument(source);
+  expect(result.masked).toStartWith(headings.join('\n'));
+  expect(result.masked).toEndWith('[PARTY_A] shall give notice.');
+  expect(rehydrate(result.masked,result)).toBe(source);
+});
+
+test('unknown output placeholders cannot resolve to unrelated entries or recursively expand original text', () => {
+  const source = 'Signer: Zoë Rivière. Keep [PERSON_99].';
+  const shield = shieldDocument(source);
+  const person = shield.entities.find(entity => entity.kind === 'person')!;
+  expect(rehydrate(person.token + ' [PERSON_999]',shield)).toBe(person.value + ' [PERSON_999]');
+  expect(rehydrate(shield.masked,shield)).toBe(source);
+});
+
+test('decomposed marks, astral symbols and right-to-left manual values round-trip by UTF-16 offsets', () => {
+  const source = '📋 Zoe\u0308 Rivie\u0300re 🗂️ / שם בדוי / Fullwidth １２３‐４５‑６７８９';
+  const result = shieldDocument(source,{extraSensitive:['שם בדוי']});
+  for (const entity of result.entities) for (const span of entity.spans) {
+    expect(source.slice(span.start,span.end)).toBe(entity.value);
+  }
+  expect(result.masked).toContain('📋');
+  expect(rehydrate(result.masked,result)).toBe(source);
+  expect(verifyOutbound('Zoë Rivière',result).safe).toBe(false);
+  expect(verifyOutbound(result.masked,result).safe).toBe(true);
+});
+
+test('ledger optimizations still block account numbers inside longer digit runs', () => {
+  const source = Array.from({length:400}, (_,i) => 'Account number '+(987654321000+i)).join('\n');
+  const shield = shieldDocument(source);
+  expect(readVerifiedEnvelope(prepareVerifiedEnvelope(shield,'custom'))).not.toContain('987654321123');
+  expect(verifyOutbound('Ref: 0098765432112300',shield).safe).toBe(false);
+});
