@@ -1,3 +1,4 @@
+import type { GenerateContentRequest } from 'firebase/ai';
 import type { AuditOptions, FirebaseStatus, WireEvent } from '../core/types';
 import type { VerifiedEnvelope } from '../privacy';
 import { readVerifiedEnvelope } from '../privacy';
@@ -16,7 +17,7 @@ export function getFirebaseStatus(): FirebaseStatus {
     reason: !configured ? 'Firebase and App Check are not configured.' : !cloudAllowed ? 'Cloud audit is disabled in this build.' : 'Cloud audit is available on request.' };
 }
 
-export function modelRequest(envelope: VerifiedEnvelope) {
+export function modelRequest(envelope: VerifiedEnvelope): GenerateContentRequest {
   return {generationConfig: {temperature: 0.2, maxOutputTokens: 4096, responseMimeType: 'application/json'},
     safetySettings: [], systemInstruction: {role: 'system', parts: [{text: instruction}]},
     contents: [{role: 'user', parts: [{text: readVerifiedEnvelope(envelope)}]}]};
