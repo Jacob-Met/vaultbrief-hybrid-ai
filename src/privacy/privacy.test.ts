@@ -110,3 +110,28 @@ test('OCR punctuation and obfuscated emails have original offsets and remain rev
   for (const raw of privateValues) expect(body).not.toContain(raw);
   for (const raw of ['123-45-6789','eli@example.com','nora [at] example [dot] org']) expect(verifyOutbound(raw,shield).safe).toBe(false);
 });
+
+test('table and footer references protect bounded names, initials aliases and company shorthand', () => {
+  const original = 'Patient: Mira Calder shall receive notice.\nCompany: Rivermark Trading LLC (“RMT”)\n'+
+    'MIRA | Calder | RMT | rivermark\nThe parties shall preserve the annual renewal clause.';
+  const result = shieldDocument(original);
+  expect(result.masked).toContain('shall receive notice.');
+  expect(result.masked).toEndWith('The parties shall preserve the annual renewal clause.');
+  const wire = readVerifiedEnvelope(prepareVerifiedEnvelope(result,'custom'));
+  for (const alias of ['Mira','Calder','RMT','Rivermark']) {
+    expect(wire.toLowerCase()).not.toContain(alias.toLowerCase());
+    expect(verifyOutbound(alias,result).safe).toBe(false);
+  }
+  expect(rehydrate(result.masked,result)).toBe(original);
+});
+
+test('single-word terms have boundaries and minted placeholders remain safe', () => {
+  const original = 'Signed by: Ann Barrett. The annual payment is $40. Protect the word AMT.';
+  const result = shieldDocument(original,{extraSensitive:['AMT']});
+  expect(result.masked).toContain('annual payment');
+  expect(result.masked).toContain('[AMT_01]');
+  expect(verifyOutbound(result.masked,result).safe).toBe(true);
+  expect(verifyOutbound('Ann',result).safe).toBe(false);
+  expect(verifyOutbound('AMT',result).safe).toBe(false);
+  expect(rehydrate(result.masked,result)).toBe(original);
+});

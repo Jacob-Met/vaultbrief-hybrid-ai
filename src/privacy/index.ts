@@ -18,7 +18,7 @@ export function shieldDocument(original: string, options: {extraSensitive?: stri
   const start = performance.now();
   if (original.length > 1_000_000) throw new Error('Document exceeds the local shield limit.');
   const intervals: Candidate[] = [];
-  const matches = candidates(original, options.extraSensitive ?? []);
+  const matches = candidates(original, options.extraSensitive ?? [], true);
   for (const match of matches) {
     const span = {...match};
     const last = intervals.at(-1);

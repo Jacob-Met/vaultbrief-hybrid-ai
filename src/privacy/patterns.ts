@@ -1,5 +1,6 @@
 import type { PiiKind } from '../core/types';
 import { detectionView } from './fold';
+import { addAliases } from './aliases';
 export interface Candidate { start: number; end: number; kind: PiiKind; priority: number }
 const patterns: [PiiKind, RegExp][] = [
   ['custom', /\[[A-Z][A-Z0-9_]{1,63}\]/g],
@@ -21,7 +22,7 @@ const patterns: [PiiKind, RegExp][] = [
   ['identifier', /\b(?:\d[ -]?){8,18}\d\b/g],
 ];
 
-export function candidates(text: string, extra: readonly string[]): Candidate[] {
+export function candidates(text: string, extra: readonly string[], aliases = false): Candidate[] {
   const spans: Candidate[] = [];
   for (const value of extra) {
     if (!value) continue;
@@ -34,13 +35,15 @@ export function candidates(text: string, extra: readonly string[]): Candidate[] 
   const view = detectionView(text);
   for (const [index, [kind, pattern]] of patterns.entries()) {
     for (const match of view.text.matchAll(pattern)) {
-      const value = match[1] ?? match[0];
+      const capture = match[1] ?? match[0];
+      const value = kind === 'person' && match[1] ? capture.split(/[ \t]+(?:shall|will|must|may|agrees?|signs?|certifies|has|is|at|for|of|and)\b/i)[0]! : capture;
       if (kind === 'person' && /^(?:Effective|Dated|Signed|From|To|Attn|Dear|Witness|By) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*$/i.test(value)) continue;
-      const start = match.index! + match[0].length - value.length;
+      const start = match.index! + match[0].length - capture.length;
       const from = view.starts?.[start] ?? start;
       const end = view.ends?.[start + value.length - 1] ?? start + value.length;
       spans.push({start:from, end, kind, priority:index + 1});
     }
   }
+  if (aliases) addAliases(text,spans);
   return spans.sort((a,b) => a.start - b.start || b.end - a.end || a.priority - b.priority);
 }

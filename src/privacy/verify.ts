@@ -20,19 +20,25 @@ function decodeLayer(text: string): string {
 }
 
 export function inspectPayload(payload: string, terms: ReadonlyMap<string,string>): WireVerification {
+  const tokens = new Set(terms.values());
   let decoded = payload;
   const forms = new Set<string>();
   const matches = new Set<string>();
   for (let depth = 0; depth <= 6; depth++) {
-    forms.add(canonical(decoded));
-    if (decoded.includes('+')) forms.add(canonical(decoded.replaceAll('+',' ')));
+    const withoutIssued = decoded.replace(/\[[A-Z][A-Z0-9_]{1,63}\]/g, token => tokens.has(token) ? ' ' : token);
+    forms.add(canonical(withoutIssued));
+    if (withoutIssued.includes('+')) forms.add(canonical(withoutIssued.replaceAll('+',' ')));
     const next = decodeLayer(decoded);
     if (next === decoded) break;
     if (depth === 6) return {safe:false, leaks:0, findings:['Unsupported nesting of encoded text.']};
     decoded = next;
   }
   for (const form of forms) {
-    for (const [value, token] of terms) if (form.includes(value)) matches.add(token);
+    const words = new Set(form.match(/[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*/gu) ?? []);
+    for (const [value, token] of terms) {
+      const singleWord = /^[\p{L}\p{M}]+(?:[-’'][\p{L}\p{M}]+)*$/u.test(value);
+      if (singleWord ? words.has(value) : form.includes(value)) matches.add(token);
+    }
   }
 
   // SDK instructions and JSON keys may be capitalized. Only high-confidence
