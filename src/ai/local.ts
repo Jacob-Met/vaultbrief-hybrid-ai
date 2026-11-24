@@ -10,6 +10,15 @@ interface ReviewRule {
   replacement: string;
 }
 const rules: ReviewRule[] = [
+  {match: /unaided memory|residual (?:information|knowledge).*(?:may|can|use)/i, title: 'Residual knowledge rights', category: 'Confidentiality', severity: 'critical', score: 89,
+    rationale: 'The memory exception permits unrestricted reuse of information learned during the evaluation. Check whether it would defeat the permitted-purpose restriction.',
+    replacement: 'The recipient may use confidential information only for the stated evaluation. Retention in memory does not create a license or an exception to the restrictions on use.'},
+  {match: /(?:confidentiality|obligations?).{0,85}expir.{0,65}trade secrets?/i, title: 'Trade-secret protection expires', category: 'Confidentiality', severity: 'caution', score: 77,
+    rationale: 'A single expiry date can end contractual protection for information that still qualifies as a trade secret.',
+    replacement: 'Ordinary confidential information remains protected for the agreed term. Qualifying trade secrets remain protected for as long as they retain that status under applicable law.'},
+  {match: /liquidated damages/i, title: 'Fixed damages for breach', category: 'Remedies', severity: 'caution', score: 65,
+    rationale: 'Review how the fixed amount was calculated and which breaches trigger it.',
+    replacement: 'The parties will agree on a documented, proportionate measure of anticipated loss for each specified breach.'},
   {match: /indemnif|hold harmless/i, title: 'Indemnity exposure', category: 'Liability', severity: 'critical', score: 88,
     rationale: 'Check who bears defense costs and whether the obligation extends beyond claims caused by the responsible party.',
     replacement: 'Each party will indemnify the other against third-party claims to the extent caused by its own material breach, negligence, or willful misconduct, with prompt notice and a reasonable opportunity to defend.'},
@@ -34,7 +43,7 @@ const rules: ReviewRule[] = [
   {match: /(?:out.of.network|balance bill|not covered|non.covered|deni(?:ed|al)|duplicate (?:charge|bill)|administrative fee|processing fee|facility fee)/i, title: 'Charge requires reconciliation', category: 'Billing review', severity: 'caution', score: 73,
     rationale: 'Compare the item with the provider bill, plan explanation, and any supporting claim records before treating it as payable.',
     replacement: 'Review requested: please itemize this charge, identify the coverage or adjustment applied, and explain how to request reconsideration.'},
-  {match: /(?:late (?:fee|charge)|non.refundable|unilateral(?:ly)?|sole discretion|without (?:prior )?notice|without (?:the )?(?:other party.s )?consent)/i, title: 'One-sided discretion or fee', category: 'Commercial terms', severity: 'caution', score: 70,
+  {match: /(?:late (?:fee|charge)|non.refundable|unilateral(?:ly)?|sole discretion|without (?:(?:prior|advance) )?notice|without (?:the )?(?:other party.s )?consent)/i, title: 'One-sided discretion or fee', category: 'Commercial terms', severity: 'caution', score: 70,
     rationale: 'Check whether changes or charges can apply without advance notice, an agreed limit, or an opportunity to object.',
     replacement: 'Material changes and non-standard charges require advance written notice and mutual agreement before they take effect.'},
   {match: /(?:patient responsibility|amount (?:owed|due)|you (?:may )?owe|member responsibility)/i, title: 'Verify member responsibility', category: 'Billing review', severity: 'caution', score: 55,
