@@ -202,6 +202,23 @@ async function verifyProviderFixture(browser) {
     offlineProbe = false;
     await page.getByRole('switch',{name:'Airplane Mode'}).click();
     await page.getByLabel('Inference mode').selectOption('only_in_cloud');
+    await confirmMaskedReview(page);
+    const term = 'unaided memory';
+    await page.locator('.prose').evaluate((prose,term) => {
+      const walker = document.createTreeWalker(prose,NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node=walker.nextNode())) {
+        const offset = node.textContent.indexOf(term);
+        if (offset < 0) continue;
+        const range = document.createRange(); range.setStart(node,offset); range.setEnd(node,offset+term.length);
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); return;
+      }
+      throw Error('Fixture term missing from masked source');
+    },term);
+    await page.getByRole('button',{name:'Protect selected text'}).click();
+    assert.ok(!(await page.locator('.prose').textContent()).includes(term));
+    assert.equal(await page.getByRole('checkbox',{name:'I reviewed the masked text'}).isChecked(),false);
+    assert.equal(await page.getByTestId('cloud-audit').isDisabled(),true);
     for (const sample of SAMPLE_DOCUMENTS) {
       await choose(page,sample); await confirmMaskedReview(page); await page.getByTestId('cloud-audit').click();
       await page.waitForFunction(() => document.querySelector('.metric:last-child strong')?.textContent === 'Cloud model',{},{timeout:18000});
