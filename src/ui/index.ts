@@ -132,7 +132,9 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
   function redlineContent() {
     const frag = document.createDocumentFragment(), c = state.audit?.clauses.find(i => i.id === state.selectedClause);
     if (!c) { frag.append(el('p','empty','Select a reviewed clause to inspect its language.')); return frag; }
-    const body = el('div','redline-body'), heading = el('div','clause-head'); heading.append(severity(c),el('span','reference',c.reference));
+    const body = el('div','redline-body'), heading = el('div','clause-head');
+    const rating = el('span','rating'); rating.append(severity(c),accessible(el('span','reference',c.score + '/100'),'Risk score ' + c.score + ' of 100'));
+    heading.append(rating,el('span','reference',c.reference));
     body.append(heading,el('h3','redline-title',c.title),el('p','rationale',c.rationale));
     const existing = el('div','diff existing'); existing.append(el('span','micro','−   Current language'),el('p','',c.original));
     const proposal = el('div','diff proposal'); proposal.append(el('span','micro','+   Proposed language'),el('p','',c.replacement));
@@ -151,6 +153,9 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const amount = el('span','wire-total',total + ' B confirmed sent'); toggle.append(label,amount,icon('down')); box.append(toggle);
     if (wireOpen) {
       const log = el('div','wire-log'); log.dataset.testid = 'wire-log';
+      const metrics = el('div','wire-metrics');
+      metrics.append(stat('Audit time',state.audit ? formatMs(state.audit.elapsedMs) : '—'),stat('Audit engine',state.audit?.model || '—'),stat('On-device model', state.shield?.nanoStatus === 'used' ? 'Used for masking' : state.nanoStatus));
+      log.append(metrics);
       if (!state.wire.length) log.append(el('p','empty','No audit payload has been prepared or sent in this session.'));
       for (const e of [...state.wire].reverse()) {
         const event = el('details','wire-event'), summary = el('summary');
