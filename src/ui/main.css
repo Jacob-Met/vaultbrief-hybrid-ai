@@ -148,3 +148,6 @@ select {max-width:100%;border:1px solid var(--line);border-radius:2px;background
 .wire-metrics {display:flex;align-items:stretch;flex-wrap:wrap;gap:12px 20px;padding:15px 0;border-bottom:1px solid var(--line)}
 .wire-metrics .metric {border:0;padding:0;min-width:80px}
 .wire-metrics .metric-value {font-size:12px;white-space:normal}
+.review-consent {display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#344a38;cursor:pointer}
+.review-consent input {width:15px;height:15px;margin:0;accent-color:var(--forest)}
+@media(max-width:790px){.review-consent {flex:1 1 100%;min-height:28px}.audit-settings select {order:2}.audit-settings .btn {order:3}}

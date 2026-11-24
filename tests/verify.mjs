@@ -40,6 +40,13 @@ async function choose(page,sample) {
   await page.getByLabel('Choose document').selectOption(sample.id);
   await page.waitForFunction(t => document.querySelector('.document-title')?.textContent === t,sample.title);
 }
+async function confirmMaskedReview(page) {
+  const reviewed = page.getByRole('checkbox',{name:'I reviewed the masked text'});
+  assert.equal(await reviewed.isChecked(),false,'Consent carried over from another shielded document');
+  assert.equal(await page.getByTestId('cloud-audit').isDisabled(),true,'Unreviewed document can be sent');
+  await reviewed.check();
+  assert.equal(await page.getByTestId('cloud-audit').isEnabled(),true);
+}
 async function runLocal(page,sample) {
   await choose(page,sample);
   await page.getByRole('button',{name:'Run local review'}).click();
@@ -135,7 +142,7 @@ try {
     await page.getByLabel('Inference mode').selectOption('only_in_cloud');
     const initialCalls = calls.length;
     for (const sample of SAMPLE_DOCUMENTS) {
-      await choose(page,sample); await page.getByTestId('cloud-audit').click();
+      await choose(page,sample); await confirmMaskedReview(page); await page.getByTestId('cloud-audit').click();
       await page.waitForFunction(() => !document.querySelector('[data-testid=cloud-audit]').disabled &&
         document.querySelector('.metric:last-child strong')?.textContent === 'Local rules');
       assert.match(await page.getByRole('status').innerText(),/not configured|disabled in this build/i);
@@ -195,8 +202,25 @@ async function verifyProviderFixture(browser) {
     offlineProbe = false;
     await page.getByRole('switch',{name:'Airplane Mode'}).click();
     await page.getByLabel('Inference mode').selectOption('only_in_cloud');
+    await confirmMaskedReview(page);
+    const term = 'unaided memory';
+    await page.locator('.prose').evaluate((prose,term) => {
+      const walker = document.createTreeWalker(prose,NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node=walker.nextNode())) {
+        const offset = node.textContent.indexOf(term);
+        if (offset < 0) continue;
+        const range = document.createRange(); range.setStart(node,offset); range.setEnd(node,offset+term.length);
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); return;
+      }
+      throw Error('Fixture term missing from masked source');
+    },term);
+    await page.getByRole('button',{name:'Protect selected text'}).click();
+    assert.ok(!(await page.locator('.prose').textContent()).includes(term));
+    assert.equal(await page.getByRole('checkbox',{name:'I reviewed the masked text'}).isChecked(),false);
+    assert.equal(await page.getByTestId('cloud-audit').isDisabled(),true);
     for (const sample of SAMPLE_DOCUMENTS) {
-      await choose(page,sample); await page.getByTestId('cloud-audit').click();
+      await choose(page,sample); await confirmMaskedReview(page); await page.getByTestId('cloud-audit').click();
       await page.waitForFunction(() => document.querySelector('.metric:last-child strong')?.textContent === 'Cloud model',{},{timeout:18000});
       assert.equal(bodies.at(-1)?.kind,sample.kind);
       await page.getByTestId('wire-toggle').click();

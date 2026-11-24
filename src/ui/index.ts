@@ -231,8 +231,12 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const connection = el('span','runtime'); connection.append(el('i',state.offline ? 'indicator' : 'indicator online'),document.createTextNode(state.offline ? 'Airplane mode · local processing' : state.firebase.cloudAllowed && state.firebase.configured ? 'Cloud audit available' : 'Local demo · cloud unavailable'));
     const mode = accessible(el('select'),'Inference mode');
     for (const [id,label] of Object.entries(modes)) mode.add(new Option(label,id)); mode.value = state.mode; mode.onchange = () => actions.onMode(mode.value as InferenceMode);
-    const cloud = btn('Run hybrid audit',actions.onCloudAudit,'btn'); cloud.prepend(icon('cloud')); cloud.disabled = state.offline || state.mode === 'only_on_device' || state.busy || !state.shield; cloud.dataset.testid = 'cloud-audit';
-    footer.append(connection,mode,cloud); main.append(footer);
+    const consent = el('label','review-consent');
+    const reviewed = el('input'); reviewed.type = 'checkbox'; reviewed.checked = state.cloudReviewed;
+    reviewed.disabled = state.busy || !state.shield; reviewed.onchange = () => actions.onCloudReviewed(reviewed.checked);
+    consent.append(reviewed,document.createTextNode('I reviewed the masked text'));
+    const cloud = btn('Run hybrid audit',actions.onCloudAudit,'btn'); cloud.prepend(icon('cloud')); cloud.disabled = state.offline || state.mode === 'only_on_device' || state.busy || !state.shield || !state.cloudReviewed; cloud.dataset.testid = 'cloud-audit';
+    footer.append(connection,mode,consent,cloud); main.append(footer);
     if (state.status || state.error || state.audit?.fallbackReason) {
       const status = el('p','status' + (state.error ? ' status-error' : ''),[...new Set([state.error || state.status,state.audit?.fallbackReason].filter(Boolean))].join(' · ')); status.setAttribute('role','status'); main.append(status);
     }
