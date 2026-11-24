@@ -89,3 +89,12 @@ test('malformed model output and unavailable runtime disclose fallback', async (
   expect(result.nanoStatus).toBe('error');
   expect(result.masked).toBe(original.masked);
 });
+
+test('literal encoded values and multiline manual protections are checked at every decoding layer', () => {
+  const values = ['alpha%20beta','north\nannex'];
+  const shield = shieldDocument(values.join(' and '),{extraSensitive:values});
+  for (const value of values) expect(verifyOutbound(JSON.stringify({ nested:JSON.stringify(value) }),shield).safe).toBe(false);
+  expect(verifyOutbound('north+annex',shield).safe).toBe(false);
+  const deeplyEncoded = '%'+ '25'.repeat(8) + '20';
+  expect(verifyOutbound(deeplyEncoded,shield).safe).toBe(false);
+});

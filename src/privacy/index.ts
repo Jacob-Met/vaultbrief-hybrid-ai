@@ -1,5 +1,6 @@
 import type { DocumentKind, PiiKind, PrivacyEntity, ShieldResult, WireVerification } from '../core/types';
 import { candidates, type Candidate } from './patterns';
+import { canonical, inspectPayload } from './verify';
 import { findLocalEntities, getNanoStatus } from './nano';
 export { getNanoStatus };
 export { SAMPLE_DOCUMENTS } from './samples';
@@ -75,30 +76,10 @@ export function rehydrate(text: string, shield: ShieldResult): string {
   return text.replace(/\[[A-Z][A-Z0-9_]{1,63}\]/g, token => values.get(token) ?? token);
 }
 
-function canonical(text: string): string {
-  return text.normalize('NFKC').replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
-}
-
 export function verifyOutbound(payload: string, shield: ShieldResult): WireVerification {
-  if (!issued.has(shield) || payload.length > 2_000_000) return {safe:false, leaks:0, findings:['Invalid verification input.']};
-  let decoded = payload;
-  for (let i=0; i<4; i++) {
-    const next = decoded.replace(/\\u([a-fA-F0-9]{4})/g, (_,hex:string) => String.fromCharCode(parseInt(hex,16)))
-      .replace(/%[a-f0-9]{2}(?:%[a-f0-9]{2})*/gi, sequence => { try { return decodeURIComponent(sequence); } catch { return sequence; } })
-      .replace(/\\(["\\/])/g,'$1');
-    if (next === decoded) break;
-    decoded = next;
-  }
-  const content = canonical(decoded);
-  const matches = new Set<string>();
-  for (const [value, token] of issued.get(shield)!) if (content.includes(value)) matches.add(token);
-  // Look for high-confidence identifiers introduced after masking, including encoded values.
-  const strong = new Set<PiiKind>(['email','phone','ssn','ein','iban','address','amount','date','account']);
-  for (const candidate of candidates(decoded.replace(/\[[A-Z][A-Z0-9_]{1,63}\]/g,' '),[])) {
-    if (strong.has(candidate.kind)) matches.add('Residual ' + candidate.kind);
-  }
-  const findings = [...matches];
-  return {safe:findings.length === 0, leaks:findings.length, findings};
+  const terms = issued.get(shield);
+  if (!terms || payload.length > 2_000_000) return {safe:false, leaks:0, findings:['Invalid verification input.']};
+  return inspectPayload(payload, terms);
 }
 
 export interface VerifiedEnvelope { readonly json: string }

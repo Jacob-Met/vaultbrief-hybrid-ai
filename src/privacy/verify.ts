@@ -1,0 +1,45 @@
+import type { PiiKind, WireVerification } from '../core/types';
+import { candidates } from './patterns';
+
+export function canonical(text: string): string {
+  return text.normalize('NFKC')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+const escapedControls: Record<string,string> = { n:'\n',r:'\r',t:'\t',b:'\b',f:'\f' };
+const strongKinds = new Set<PiiKind>(['email','phone','ssn','ein','iban','address','amount','date','account']);
+
+function decodeLayer(text: string): string {
+  return text.replace(/\\u([a-fA-F0-9]{4})/g, (_,hex:string) => String.fromCharCode(parseInt(hex,16)))
+    .replace(/%[a-f0-9]{2}(?:%[a-f0-9]{2})*/gi, sequence => {
+      try { return decodeURIComponent(sequence); } catch { return sequence; }
+    })
+    .replace(/\\(["\\/nrtbf])/g, (_,char:string) => escapedControls[char] ?? char);
+}
+
+export function inspectPayload(payload: string, terms: ReadonlyMap<string,string>): WireVerification {
+  let decoded = payload;
+  const forms = new Set<string>();
+  const matches = new Set<string>();
+  for (let depth = 0; depth <= 6; depth++) {
+    forms.add(canonical(decoded));
+    if (decoded.includes('+')) forms.add(canonical(decoded.replaceAll('+',' ')));
+    const next = decodeLayer(decoded);
+    if (next === decoded) break;
+    if (depth === 6) return {safe:false, leaks:0, findings:['Unsupported nesting of encoded text.']};
+    decoded = next;
+  }
+  for (const form of forms) {
+    for (const [value, token] of terms) if (form.includes(value)) matches.add(token);
+  }
+
+  // SDK instructions and JSON keys may be capitalized. Only high-confidence
+  // typed patterns supplement the vault check over the complete wrapper.
+  const withoutTokens = decoded.replace(/\[[A-Z][A-Z0-9_]{1,63}\]/g,' ');
+  for (const candidate of candidates(withoutTokens, [])) {
+    if (strongKinds.has(candidate.kind)) matches.add('Residual ' + candidate.kind);
+  }
+  const findings = [...matches];
+  return {safe:findings.length === 0, leaks:findings.length, findings};
+}
