@@ -133,7 +133,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const frag = document.createDocumentFragment(), c = state.audit?.clauses.find(i => i.id === state.selectedClause);
     if (!c) { frag.append(el('p','empty','Select a reviewed clause to inspect its language.')); return frag; }
     const body = el('div','redline-body'), heading = el('div','clause-head');
-    const rating = el('span','rating'); rating.append(severity(c),accessible(el('span','reference',c.score + '/100'),'Risk score ' + c.score + ' of 100'));
+    const rating = el('span','rating'); rating.append(severity(c),el('span','reference',(state.audit?.route === 'local-rules' ? 'Heuristic review priority ' : 'Model review priority ') + c.score + '/100'));
     heading.append(rating,el('span','reference',c.reference));
     body.append(heading,el('h3','redline-title',c.title),el('p','rationale',c.rationale));
     const existing = el('div','diff existing'); existing.append(el('span','micro','−   Current language'),el('p','',c.original));
