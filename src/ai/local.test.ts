@@ -32,3 +32,13 @@ test('safeguards and document context keep the risk assessment grounded', () => 
   expect(lease.clauses[0]?.category).toBe('Lease costs');
   expect(lease.clauses[1]?.rationale).toContain('See line 1');
 });
+test('PDF line wraps and ligatures retain exact offsets and respect page breaks', () => {
+  const text = 'Page 1\nThe agreement auto-\r\nmatically renews each year.\fThe recipient may use ideas from its unaided\nmemory.';
+  const audit = analyzeLocally(text, 'nda');
+  expect(audit.clauses.map(c=>c.title)).toEqual(['Automatic renewal','Residual knowledge rights']);
+  expect(audit.clauses[0]!.original).toContain('auto-\r\nmatically');
+  for (const c of audit.clauses) expect(text.slice(c.start, c.end)).toBe(c.original);
+  expect(applyExactReplacements(text, audit.clauses, [audit.clauses[0]!.id])).toContain('\fThe recipient');
+  expect(analyzeLocally('The agreement auto-\fmatically renews.', 'msa').clauses).toHaveLength(0);
+  expect(analyzeLocally('Indemniﬁcation extends to all claims.', 'msa').clauses[0]?.title).toBe('Indemnity exposure');
+});
