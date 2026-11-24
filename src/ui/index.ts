@@ -108,7 +108,9 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
       }
     }, 'text-btn');
     protect.onmousedown = e => e.preventDefault();
-    note.append(protect); frag.append(note); return frag;
+    note.append(protect); frag.append(note);
+    for (const warning of shield?.warnings || []) frag.append(el('p','shield-hint',warning));
+    return frag;
   }
   function riskContent() {
     const frag = document.createDocumentFragment(), audit = state.audit;
@@ -209,7 +211,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const tabs = el('nav','mobile-tabs'); tabs.setAttribute('aria-label','Workbench panes');
     for (const p of panes) { const b = btn(names[p],() => switchPane(p)); b.dataset.tab = p; b.setAttribute('aria-pressed',String(p === active)); tabs.append(b); }
     main.append(tabs);
-    const grid = el('div','panes');
+    const grid = el('div','panes'); grid.setAttribute('aria-busy',String(state.busy));
     for (const p of panes) {
       const panel = el('section','pane pane-' + p);
       const head = el('div','pane-head'), h = el('h2','',titles[p]); h.prepend(icon(p)); head.append(h);

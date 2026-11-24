@@ -143,3 +143,4 @@ select {max-width:100%;border:1px solid var(--line);border-radius:2px;background
 }
 @media(max-width:345px){.mast-inner,.layout {padding-inline:10px}.local-review {font-size:0}.local-review svg {width:18px;height:18px}.airplane {font-size:11px}}
 .print-frame {position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;pointer-events:none}
+.shield-hint {padding:0 18px 14px;color:var(--sub);font-size:12px;line-height:1.5}
