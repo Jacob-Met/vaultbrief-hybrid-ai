@@ -4,7 +4,7 @@ import { findLocalEntities, getNanoStatus } from './nano';
 export { getNanoStatus };
 export { SAMPLE_DOCUMENTS } from './samples';
 
-const issued = new WeakSet<ShieldResult>();
+const issued = new WeakMap<ShieldResult, ReadonlyMap<string,string>>();
 const prefixes: Record<PiiKind, string> = { person:'PERSON', company:'PARTY', ssn:'SSN', ein:'EIN', account:'ACCT', iban:'IBAN', address:'ADDR', email:'EMAIL', phone:'PHONE', amount:'AMT', date:'DATE', identifier:'ID', custom:'PRIVATE' };
 
 function partyCode(index: number): string {
@@ -17,7 +17,9 @@ export function shieldDocument(original: string, options: {extraSensitive?: stri
   const start = performance.now();
   if (original.length > 1_000_000) throw new Error('Document exceeds the local shield limit.');
   const intervals: Candidate[] = [];
-  for (const span of candidates(original, options.extraSensitive ?? [])) {
+  const matches = candidates(original, options.extraSensitive ?? []);
+  for (const match of matches) {
+    const span = {...match};
     const last = intervals.at(-1);
     if (last && span.start < last.end) {
       if (span.end > last.end) last.end = span.end;
@@ -54,7 +56,17 @@ export function shieldDocument(original: string, options: {extraSensitive?: stri
   const warnings = ['Review masked text for identifiers the local detector may miss.'];
   Object.freeze(warnings);
   const result: ShieldResult = Object.freeze({ original, masked:fragments.join(''), entities, warnings, elapsedMs:performance.now()-start, nanoStatus:'unavailable' });
-  issued.add(result);
+  // Preserve nested candidates as well as the merged vault entries for wire checks.
+  const terms = new Map<string,string>();
+  let interval = 0;
+  for (const match of matches) {
+    while (intervals[interval]!.end <= match.start) interval++;
+    const merged = intervals[interval]!;
+    const entity = byValue.get(original.slice(merged.start,merged.end))!;
+    terms.set(canonical(original.slice(match.start,match.end)),entity.token);
+    terms.set(canonical(entity.value),entity.token);
+  }
+  issued.set(result,terms);
   return result;
 }
 
@@ -78,7 +90,14 @@ export function verifyOutbound(payload: string, shield: ShieldResult): WireVerif
     decoded = next;
   }
   const content = canonical(decoded);
-  const findings = shield.entities.filter(entity => content.includes(canonical(entity.value))).map(entity => entity.token);
+  const matches = new Set<string>();
+  for (const [value, token] of issued.get(shield)!) if (content.includes(value)) matches.add(token);
+  // Look for high-confidence identifiers introduced after masking, including encoded values.
+  const strong = new Set<PiiKind>(['email','phone','ssn','ein','iban','address','amount','date','account']);
+  for (const candidate of candidates(decoded.replace(/\[[A-Z][A-Z0-9_]{1,63}\]/g,' '),[])) {
+    if (strong.has(candidate.kind)) matches.add('Residual ' + candidate.kind);
+  }
+  const findings = [...matches];
   return {safe:findings.length === 0, leaks:findings.length, findings};
 }
 
@@ -107,6 +126,6 @@ export async function enhanceShieldWithNano(shield: ShieldResult, signal?: Abort
   const extra = shield.entities.filter(entity => entity.kind === 'custom').map(entity => entity.value);
   const result = analysis.values.length ? shieldDocument(shield.original, {extraSensitive:[...extra,...analysis.values]}) : shield;
   const enhanced = Object.freeze({...result, elapsedMs:shield.elapsedMs + performance.now()-start, nanoStatus:analysis.status});
-  issued.add(enhanced);
+  issued.set(enhanced,issued.get(result)!);
   return enhanced;
 }
