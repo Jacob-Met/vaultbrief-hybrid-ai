@@ -1,0 +1,100 @@
+import {afterEach, describe, expect, test} from 'bun:test';
+import {SAMPLE_DOCUMENTS, enhanceShieldWithNano, getNanoStatus, prepareVerifiedEnvelope, readVerifiedEnvelope, rehydrate, shieldDocument, verifyOutbound} from './index';
+
+describe('local token vault', () => {
+  for (const sample of SAMPLE_DOCUMENTS) test(sample.title, () => {
+    const shield = shieldDocument(sample.text);
+    const payload = readVerifiedEnvelope(prepareVerifiedEnvelope(shield,sample.kind));
+    expect(JSON.parse(payload)).toEqual({kind:sample.kind, document:shield.masked});
+    expect(rehydrate(shield.masked,shield)).toBe(sample.text);
+    for (const secret of sample.sensitiveValues) {
+      expect(payload).not.toContain(secret);
+      expect(verifyOutbound(JSON.stringify({value:secret}),shield).safe).toBe(false);
+    }
+    for (const entity of shield.entities) for (const span of entity.spans) {
+      expect(shield.original.slice(span.start,span.end)).toBe(entity.value);
+    }
+  });
+
+  test('duplicates, overlapping manual marks, and literal placeholder collisions', () => {
+    const original = '[AMT_01] $100; $100 paid to Mira Calder. Ref abcdefghi.';
+    const shield = shieldDocument(original,{extraSensitive:['abcdef','defghi']});
+    const amount = shield.entities.find(entity => entity.kind === 'amount')!;
+    expect(amount.token).toBe('[AMT_02]');
+    expect(amount.spans.length).toBe(2);
+    expect(rehydrate(shield.masked,shield)).toBe(original);
+    expect(shieldDocument(original,{extraSensitive:['defghi','abcdef']}).masked).toBe(shield.masked);
+    for (const value of ['abcdef','defghi','abcdefghi','[AMT_01]']) expect(verifyOutbound(value,shield).safe).toBe(false);
+    expect(verifyOutbound(shield.masked,shield).safe).toBe(true);
+  });
+
+  test('tampered results and forged envelopes cannot reach transport', () => {
+    const shield = shieldDocument('Send to ava@example.org.');
+    expect(() => prepareVerifiedEnvelope({...shield, masked:shield.original},'nda')).toThrow();
+    expect(() => readVerifiedEnvelope({json:'{}'})).toThrow();
+    expect(Object.isFrozen(shield.entities[0])).toBe(true);
+    expect(Object.isFrozen(shield.entities[0]!.spans[0])).toBe(true);
+    expect(verifyOutbound('clean', {...shield}).safe).toBe(false);
+  });
+
+  test('wire verifier normalizes escapes, lettercase and invisible format characters', () => {
+    const shield = shieldDocument('Report to Mira Calder.');
+    for (const input of ['MIRA   CALDER','Mira%20Calder','\\u004dira Calder','Mi\u200bra Calder','Ｍｉｒａ Calder','%255Cu004dira%2520Calder','unseen@example.org']) {
+      expect(verifyOutbound(input,shield).safe).toBe(false);
+    }
+  });
+});
+
+const modelKey = 'LanguageModel';
+const prior = Object.getOwnPropertyDescriptor(globalThis,modelKey);
+function setModel(value: unknown) { Object.defineProperty(globalThis,modelKey,{configurable:true,value}); }
+afterEach(() => {
+  if (prior) Object.defineProperty(globalThis,modelKey,prior);
+  else Reflect.deleteProperty(globalThis,modelKey);
+});
+
+test('local model must be already available, never downloads', async () => {
+  let creates = 0;
+  setModel({availability:async () => 'downloadable',create:async () => { creates++; throw new Error(); }});
+  const result = await enhanceShieldWithNano(shieldDocument('patient file'));
+  expect(result.nanoStatus).toBe('downloadable');
+  expect(creates).toBe(0);
+});
+
+test('model accepts exact local substrings and preserves manual marks', async () => {
+  let destroyed = false;
+  let seen = '';
+  setModel({availability:async () => 'available',create:async () => ({
+    prompt:async (input:string) => { seen = input; return JSON.stringify(['rareword','made-up','[PRIVATE_01]']); },
+    destroy:() => { destroyed = true; },
+  })});
+  const base = shieldDocument('Report rareword at catnip@example.org under project bluejay.', {extraSensitive:['bluejay']});
+  const result = await enhanceShieldWithNano(base);
+  expect(seen).toBe(base.masked);
+  expect(seen).not.toContain('catnip@example.org');
+  expect(result.nanoStatus).toBe('used');
+  expect(result.masked).not.toContain('bluejay');
+  expect(result.masked).not.toContain('rareword');
+  expect(rehydrate(result.masked,result)).toBe(base.original);
+  expect(readVerifiedEnvelope(prepareVerifiedEnvelope(result,'custom'))).toContain(result.masked);
+  expect(destroyed).toBe(true);
+});
+
+test('malformed model output and unavailable runtime disclose fallback', async () => {
+  setModel(undefined);
+  expect(await getNanoStatus()).toBe('unavailable');
+  setModel({availability:async () => 'available',create:async () => ({prompt:async ()=>'unsafe suggestion',destroy:()=>{}})});
+  const original = shieldDocument('Call Rowan Vale.');
+  const result = await enhanceShieldWithNano(original);
+  expect(result.nanoStatus).toBe('error');
+  expect(result.masked).toBe(original.masked);
+});
+
+test('literal encoded values and multiline manual protections are checked at every decoding layer', () => {
+  const values = ['alpha%20beta','north\nannex'];
+  const shield = shieldDocument(values.join(' and '),{extraSensitive:values});
+  for (const value of values) expect(verifyOutbound(JSON.stringify({ nested:JSON.stringify(value) }),shield).safe).toBe(false);
+  expect(verifyOutbound('north+annex',shield).safe).toBe(false);
+  const deeplyEncoded = '%'+ '25'.repeat(8) + '20';
+  expect(verifyOutbound(deeplyEncoded,shield).safe).toBe(false);
+});
