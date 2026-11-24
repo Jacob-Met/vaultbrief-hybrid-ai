@@ -15,7 +15,10 @@ test('configured SDK flow confines model input and metadata and respects cancell
     if (code) throw new Error('Fixture failed: ' + stderr);
     return JSON.parse(stdout.trim().split('\n').at(-1)!);
   };
-  const complete = await run([]);
+  const complete = await run(['--repeat']);
+  expect(complete.calls.filter((path:string) => path.endsWith('accounts:signUp'))).toHaveLength(1);
+  expect(complete.calls.filter((path:string) => path.endsWith(':commit'))).toHaveLength(2);
+  expect(complete.calls.filter((path:string) => path.endsWith(':generateContent'))).toHaveLength(2);
   expect(complete.route).toBe('cloud');
   expect(complete.unexpected).toEqual([]);
   expect(complete.rawMatches).toBe(0);

@@ -1,3 +1,4 @@
+import type { User } from 'firebase/auth';
 import type { GenerateContentRequest } from 'firebase/ai';
 import type { AuditOptions, FirebaseStatus, WireEvent } from '../core/types';
 import type { VerifiedEnvelope } from '../privacy';
@@ -5,6 +6,8 @@ import { readVerifiedEnvelope } from '../privacy';
 import { instruction, parseModelReview } from '../ai/model';
 
 const config = typeof __VAULTBRIEF_CONFIG__ === 'undefined' ? {} : __VAULTBRIEF_CONFIG__;
+// Keep one anonymous owner in tab memory while disposing network-enabled apps after each request.
+let anonymousIdentity: Promise<User> | undefined;
 const flag = (key: string) => config[key] === 'true';
 const debugToken = config.FIREBASE_APPCHECK_DEBUG_TOKEN?.trim();
 const explicitDebug = !!debugToken && !['true', 'false', '1', '0'].includes(debugToken.toLowerCase());
@@ -79,7 +82,18 @@ export async function runCloudReview(envelope: VerifiedEnvelope, options: AuditO
     await check.getToken(appCheck);
     requireCloud(options);
     const auth = authSdk.initializeAuth(app, {persistence: authSdk.inMemoryPersistence});
-    const {user} = await authSdk.signInAnonymously(auth);
+    if (!anonymousIdentity) {
+      anonymousIdentity = authSdk.signInAnonymously(auth).then(result => result.user).catch(error => {
+        anonymousIdentity = undefined;
+        throw error;
+      });
+    }
+    const identity = await anonymousIdentity;
+    requireCloud(options);
+    if (auth.currentUser !== identity) await authSdk.updateCurrentUser(auth, identity);
+    const user = auth.currentUser;
+    if (!user) throw new Error('Anonymous authentication did not establish an audit owner.');
+    anonymousIdentity = Promise.resolve(user);
     requireCloud(options);
     let limit = 100_000;
     try {
