@@ -7,7 +7,7 @@ const root=document.getElementById('app');
 if(!root)throw new Error('Missing workbench mount');
 const initial=SAMPLE_DOCUMENTS[0];
 if(!initial)throw new Error('No sample documents supplied');
-let state:AppState={title:initial.title,kind:initial.kind,sampleId:initial.id,source:initial.text,shield:null,audit:null,acceptedIds:[],selectedClause:null,mode:'prefer_on_device',offline:true,busy:false,status:'Ready for private review',wire:[],masked:true,firebase:getFirebaseStatus(),nanoStatus:'unavailable',error:null};
+let state:AppState={title:initial.title,kind:initial.kind,sampleId:initial.id,source:initial.text,shield:null,audit:null,acceptedIds:[],selectedClause:null,mode:'prefer_on_device',offline:true,cloudReviewed:false,busy:false,status:'Ready for private review',wire:[],masked:true,firebase:getFirebaseStatus(),nanoStatus:'unavailable',error:null};
 let epoch=0;
 let active:AbortController|null=null;
 let extraSensitive:string[]=[];
@@ -16,7 +16,7 @@ function cancel(){epoch++;active?.abort();active=null;state.busy=false;}
 function render(){view.render(state);}
 function addWire(event:WireEvent){state.wire=[...state.wire,event].slice(-30);render();}
 function localReview(){
- cancel();state.error=null;
+ cancel();state.cloudReviewed=false;state.error=null;
  try{
   const shield=shieldDocument(state.source,{extraSensitive});state.shield=shield;
   state.audit=analyzeLocally(shield.masked,state.kind);
@@ -34,6 +34,7 @@ async function review(cloud:boolean){
  if(!state.shield||state.shield.original!==state.source)localReview();
  if(!state.shield)return;
  if(cloud&&state.mode==='only_on_device'){state.error='On-device-only routing is selected.';render();return;}
+ if(cloud&&!state.cloudReviewed){state.error='Review the masked text and confirm it is ready before cloud analysis.';render();return;}
  if(cloud&&state.offline){state.error='Airplane Mode is on. Turn it off to request cloud review.';render();return;}
  cancel();const current=epoch;const controller=new AbortController();active=controller;state.busy=true;state.error=null;state.status=cloud?'Checking the masked payload before cloud review…':'Reviewing locally…';render();
  try{
@@ -60,8 +61,9 @@ function exportFile(format:'md'|'html'|'pdf',anonymized:boolean){
  }catch{state.error='Export stopped because the selected replacements could not be applied safely.';render();}
 }
 const actions:WorkbenchActions={
+ onCloudReviewed(reviewed){state.cloudReviewed=reviewed;render();},
  onSample(id){const sample=SAMPLE_DOCUMENTS.find(d=>d.id===id);if(!sample)return;clearTimeout(editTimer);extraSensitive=[];state={...state,title:sample.title,kind:sample.kind,sampleId:sample.id,source:sample.text};localReview();},
- onSource(text){cancel();state.source=text;state.sampleId='';state.title='Untitled private document';state.kind='custom';state.shield=null;state.audit=null;state.acceptedIds=[];state.selectedClause=null;state.wire=[];state.error=null;state.status='Editing locally…';clearTimeout(editTimer);editTimer=setTimeout(localReview,320);},
+ onSource(text){cancel();state.cloudReviewed=false;state.source=text;state.sampleId='';state.title='Untitled private document';state.kind='custom';state.shield=null;state.audit=null;state.acceptedIds=[];state.selectedClause=null;state.wire=[];state.error=null;state.status='Editing locally…';clearTimeout(editTimer);editTimer=setTimeout(localReview,320);},
  onAnalyze(){clearTimeout(editTimer);void review(false);},onCloudAudit(){clearTimeout(editTimer);void review(true);},
  onOffline(offline){cancel();state.offline=offline;state.status=offline?'Airplane Mode · cloud access disabled':'Online permission enabled · cloud review still requires your action';state.error=null;render();},
  onMode(mode){state.mode=mode;if(mode==='only_on_device'){cancel();state.status='On-device routing selected';}render();},
@@ -78,7 +80,7 @@ interface ExtensionAPI { runtime:{onMessage:{addListener:(listener:(message:unkn
 const extension=(globalThis as unknown as {chrome?:ExtensionAPI}).chrome;
 if(location.protocol==='chrome-extension:'&&extension?.runtime&&extension.windows){
  let windowId:number|undefined;
- const consume=(message:unknown)=>{if(typeof message!=='object'||message===null)return;const m=message as Record<string,unknown>;if(m.type!=='VAULTBRIEF_SELECTION'||typeof m.text!=='string'||m.text.length>2_000_000)return;if(typeof m.windowId==='number'&&m.windowId!==windowId)return;state.source=m.text;state.title='Selected page text';state.kind='custom';state.sampleId='';extraSensitive=[];localReview();};
+ const consume=(message:unknown)=>{if(typeof message!=='object'||message===null)return;const m=message as Record<string,unknown>;if(m.type==='VAULTBRIEF_SELECTION_AVAILABLE'&&m.windowId===windowId){void extension.runtime.sendMessage({type:'VAULTBRIEF_PANEL_READY',windowId}).then(consume).catch(()=>{});return;}if(m.type!=='VAULTBRIEF_SELECTION'||typeof m.text!=='string'||m.text.length>2_000_000)return;if(typeof m.windowId==='number'&&m.windowId!==windowId)return;state.source=m.text;state.title='Selected page text';state.kind='custom';state.sampleId='';extraSensitive=[];localReview();};
  extension.runtime.onMessage.addListener(consume);
  void extension.windows.getCurrent().then(async win=>{windowId=win.id;consume(await extension.runtime.sendMessage({type:'VAULTBRIEF_PANEL_READY',windowId}));}).catch(()=>{});
 }
