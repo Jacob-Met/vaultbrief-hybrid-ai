@@ -41,6 +41,8 @@ function sampleName(title: string) { return title.replace(/\.(txt|md|pdf)$/i,'')
 export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, samples: SampleDocument[]): Workbench {
   let state: AppState;
   let active: Pane = 'source', editing = false, wireOpen = false, exportOpen = false, anonymized = true;
+  let lastSource: string | undefined, lastSelection: string | null = null;
+  let draft = '';
   let peek: HTMLElement | null = null;
   let dragDepth = 0;
   const removePeek = () => { peek?.remove(); peek = null; };
@@ -57,7 +59,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
   }
   function editor() {
     const box = el('div','editor');
-    const input = accessible(el('textarea'),'Document text'); input.value = state.source;
+    const input = accessible(el('textarea'),'Document text'); input.value = draft; input.oninput = () => { draft = input.value; };
     input.placeholder = 'Paste document text here…'; input.spellcheck = false;
     const row = el('div','editor-actions');
     row.append(btn('Cancel', () => { editing = false; render(state); }), btn('Apply & review', () => {
@@ -72,7 +74,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
       const n = btn(masked ? 'Masked' : 'Original', () => actions.onMasked(masked), state.masked === masked ? 'selected' : '');
       n.setAttribute('aria-pressed',String(state.masked === masked)); seg.append(n);
     }
-    const edit = btn('Edit text', () => { editing = true; render(state); root.querySelector('textarea')?.focus(); }, 'text-btn');
+    const edit = btn('Edit text', () => { draft = state.source; editing = true; render(state); root.querySelector('textarea')?.focus(); }, 'text-btn');
     bar.append(seg,edit); frag.append(bar);
     if (editing) { frag.append(editor()); return frag; }
     const paper = el('article','document'); paper.dataset.testid = 'document';
@@ -144,7 +146,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const toggle = btn('',() => { wireOpen = !wireOpen; render(state); },'wire-toggle');
     toggle.setAttribute('aria-expanded',String(wireOpen)); toggle.dataset.testid = 'wire-toggle';
     const label = el('span','wire-brand'); label.append(icon('link'),document.createTextNode('Wire inspector'));
-    const amount = el('span','wire-total',total + ' B sent'); toggle.append(label,amount,icon('down')); box.append(toggle);
+    const amount = el('span','wire-total',total + ' B confirmed sent'); toggle.append(label,amount,icon('down')); box.append(toggle);
     if (wireOpen) {
       const log = el('div','wire-log'); log.dataset.testid = 'wire-log';
       if (!state.wire.length) log.append(el('p','empty','No audit payload has been prepared or sent in this session.'));
@@ -161,8 +163,10 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     return box;
   }
   function render(next: AppState) {
-    const previous = state; state = next;
-    if (previous && previous.sampleId !== next.sampleId) editing = false;
+    const sameSource = lastSource === next.source;
+    const sameSelection = lastSelection === next.selectedClause;
+    if (!sameSource) editing = false;
+    state = next; lastSource = state.source; lastSelection = state.selectedClause;
     const previousFocus = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const focusKey = previousFocus?.dataset.focuskey;
     const oldPos = Array.from(root.querySelectorAll('.pane-scroll')).map(n => n.scrollTop);
@@ -220,18 +224,18 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const connection = el('span','runtime'); connection.append(el('i',state.offline ? 'indicator' : 'indicator online'),document.createTextNode(state.offline ? 'Airplane mode · local processing' : state.firebase.cloudAllowed && state.firebase.configured ? 'Cloud audit available' : 'Local demo · cloud unavailable'));
     const mode = accessible(el('select'),'Inference mode');
     for (const [id,label] of Object.entries(modes)) mode.add(new Option(label,id)); mode.value = state.mode; mode.onchange = () => actions.onMode(mode.value as InferenceMode);
-    const cloud = btn('Run hybrid audit',actions.onCloudAudit,'btn'); cloud.prepend(icon('cloud')); cloud.disabled = state.offline || state.busy || !state.shield; cloud.dataset.testid = 'cloud-audit';
+    const cloud = btn('Run hybrid audit',actions.onCloudAudit,'btn'); cloud.prepend(icon('cloud')); cloud.disabled = state.offline || state.mode === 'only_on_device' || state.busy || !state.shield; cloud.dataset.testid = 'cloud-audit';
     footer.append(connection,mode,cloud); main.append(footer);
     if (state.status || state.error || state.audit?.fallbackReason) {
-      const status = el('p','status' + (state.error ? ' status-error' : ''),[state.error || state.status,state.audit?.fallbackReason].filter(Boolean).join(' · ')); status.setAttribute('role','status'); main.append(status);
+      const status = el('p','status' + (state.error ? ' status-error' : ''),[...new Set([state.error || state.status,state.audit?.fallbackReason].filter(Boolean))].join(' · ')); status.setAttribute('role','status'); main.append(status);
     }
     root.replaceChildren(header,main);
     root.querySelectorAll<HTMLElement>('button,select,textarea,input,summary').forEach((n,i) => {
       n.dataset.focuskey = n.tagName + ':' + (n.getAttribute('aria-label') || n.textContent || i);
     });
     if (focusKey) Array.from(root.querySelectorAll<HTMLElement>('[data-focuskey]')).find(n => n.dataset.focuskey === focusKey)?.focus({preventScroll:true});
-    if (previous?.source === state.source) root.querySelectorAll('.pane-scroll').forEach((n,i) => {
-      if (i !== 2 || previous.selectedClause === state.selectedClause) n.scrollTop = oldPos[i] ?? 0;
+    if (sameSource) root.querySelectorAll('.pane-scroll').forEach((n,i) => {
+      if (i !== 2 || sameSelection) n.scrollTop = oldPos[i] ?? 0;
     });
   }
   const dragIn = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); dragDepth++; root.classList.add('dragging'); } };
