@@ -1,53 +1,35 @@
-# VaultBrief — submission draft
+# VaultBrief
 
-## One-line description
+**Tagline:** Ask about the clause, not the person. Review sensitive documents locally, then send Gemini a masked question you can inspect byte for byte.
 
-Private document review: mask identifiers locally, inspect the exact cloud request, and bring useful clause edits back to the original document.
+**Live:** https://hamon-vaultbrief.web.app
+**Source:** https://github.com/Jacob-Met/vaultbrief-hybrid-ai
+**Built with:** TypeScript, Bun, Firebase Hosting, Firebase AI Logic, Gemini, Firebase App Check (reCAPTCHA Enterprise), Anonymous Authentication, Cloud Firestore, Remote Config, PDF.js, Chrome MV3, Chrome Prompt API (when available).
+
+## Inspiration
+An explanation of benefits can hide a practical question behind a page of identifiers. Why is a $165 facility fee my responsibility? A model can help phrase that question without knowing my name, member number or address.
 
 ## What it does
+Drop in a text-based PDF, paste text, or try a synthetic lease or benefits statement. VaultBrief masks detected identifiers on the device. Open the wire inspector to see the request, its UTF-8 byte count and SHA-256 fingerprint. Airplane mode starts on. Nothing is handed to a cloud model until you allow it and review the masked text. Compare a finding to the quoted passage, accept or undo a redline, and export a masked memo or restore its identifiers locally.
 
-VaultBrief turns a contract or explanation of benefits into a reviewable, masked document on your device. Its three-pane workbench combines readable source text, structured findings, and exact replacement language. An in-memory token vault lets you inspect originals locally and export a memo with identities restored or still masked.
+## How we built it
+One TypeScript workbench builds to a web app and a local-only Chrome side panel. Local rules require no model download; Chrome's on-device model is used only when available. For the opt-in web route, Enterprise App Check and anonymous authentication precede the Firebase AI Logic request. The SDK receives a verified masked envelope. A strict parser anchors every suggested edit to a unique passage before it can be accepted. Firestore stores bounded audit metadata, not the document or the substitutions.
 
-The web workbench and Chrome side panel share one core. The extension imports selected page text only when requested. The workbench accepts pasted text, TXT, Markdown, and text-based PDFs. It can work offline after the application files are installed.
+## Challenges
+A preview can look safe and still differ from what an SDK serializes. We compared the live browser POST with the displayed request. Another challenge was stopping a plausible-looking model suggestion from editing the wrong occurrence of a phrase. Ambiguous anchors, overlapping edits and out-of-scope tokens are rejected.
 
-## Why hybrid AI helps
+## Accomplishments and learning
+In a hosted synthetic EOB review, Enterprise App Check, anonymous sign-in, Gemini generation and the metadata commit each returned HTTP 200. The 2,197-byte request matched its preview exactly; none of the twelve checked raw sample values appeared. A restored HTML export contained the original patient name. The offline browser still produced clearly labeled local findings. A checksum identifies bytes, not anonymity: human review remains essential.
 
-The local layer protects known sensitive information and keeps lightweight review usable offline. An installed Chrome language model can add local entity suggestions. More involved analysis can go through Firebase AI Logic after explicit review and permission, using only the scrubbed structure. The cloud has no access to the local token vault.
+## What's next
+Test masking against a wider range of layouts and languages; add reviewable OCR for scanned PDFs. This is a review aid, not medical, legal or coverage advice.
 
-The inspector shows the exact serialized model request, byte count, routing result, and whether a request was prepared, confirmed, blocked, or failed. Intercepted tests compare the actual Firebase SDK body byte-for-byte against that preview.
+## Judge's path (one minute)
+1. Select **Explanation of Benefits**. Compare **Original** with **Masked** and hover over a token.
+2. Open **Wire inspector**. Prepared is not sent. Inspect the byte count and JSON.
+3. Turn **Airplane mode** off, choose **Cloud only**, check **I reviewed the masked text**, then **Run hybrid audit**. Wait for **Cloud Gemini**.
+4. Select a finding, accept an edit and export an HTML memo. Keep identifiers masked for sharing; uncheck that option only to restore them locally.
+5. For the companion, unzip `VaultBrief-SidePanel.zip`, enable Developer mode at `chrome://extensions`, and **Load unpacked**. Select text on a page and use **Review selection in VaultBrief**.
 
-## How it is built
-
-Bun, strict TypeScript, native CSS, a local PDF text worker, and Firebase AI Logic. App Check gates configured cloud use; anonymous Auth is memory-only; Remote Config can tighten request limits. Optional Firestore sync stores a bounded metadata whitelist. The extension is Manifest V3 with only sidePanel and contextMenus permissions.
-
-## What was difficult
-
-Privacy failures can hide in mundane formatting. The implementation handles token collisions, repeated names, OCR punctuation, table and footer aliases, encoded values, and identifiers split across PDF lines. Exact edits preserve source offsets across wrapping and ligatures. Model-supplied tokens must belong to the quoted passage, and untrusted markup remains inert.
-
-## Evidence and submission status
-
-This is a draft, not an organizer submission. See VERIFICATION.md for executed tests. Unit, real-PDF parsing, and intercepted SDK evidence are distinct from native Chrome, installed Nano, and real cloud evidence. Browser screenshot QA and live-provider demonstration must pass before recording claims about them. Do not describe pseudonymization as a mathematical zero-knowledge guarantee or claim universal PII detection.
-
-## Two-minute recording plan
-
-**0:00–0:15 — Start with the document.**
-“Here is a synthetic enterprise agreement with names, bank details, dates, and money amounts. VaultBrief starts with Airplane Mode on. The source is masked on this device, and I can peek at an original without uploading it.”
-
-**0:15–0:35 — Show useful local work.**
-Switch between the NDA and lease. Select a confidentiality or guarantee finding, show the exact clause, explain the proposed language, and accept one edit. Point out the local-rule route and measured shield time.
-
-**0:35–1:05 — Show the privacy boundary.**
-Open the Wire Inspector, then DevTools Network. Review the masked document and its identifiers. Demonstrate a known-identifier blocking test separately from normal use. Explain that these are known-value checks, not a claim that every unknown identity can be detected.
-
-**1:05–1:30 — Show configured hybrid processing.**
-Only after live project verification: turn off Airplane Mode, select Cloud only, confirm the reviewed masks, and request analysis. Compare the real Network body with the inspector. Show the route and received findings. If credentials or the browser model are unavailable, explicitly identify that state instead of staging a live completion.
-
-**1:30–1:50 — Finish an actual workflow.**
-Accept an anchored replacement and export an anonymized memo. Switch to the unpacked extension and review selected text from a synthetic page. Demonstrate that another window does not receive the selected text.
-
-**1:50–2:00 — Close on the artifact.**
-“Your source and token vault stay on your device. You can inspect what the model sees, review each proposed edit, and keep working locally when the cloud is unavailable.”
-
-## Assets to attach after validation
-
-A real desktop capture, mobile capture, extension capture, the two-minute recording, and links to the working build and source. No generated UI image should be substituted for a product screenshot. Keep deployment and public submission separate from this private repository checkpoint.
+## Submission assets
+Upload `VaultBrief-Demo-1080p60.mp4` to a Devpost-supported video host and paste its URL. Use `VaultBrief-Thumbnail.png` and the five numbered gallery images. No video URL, team details or contest submission have been fabricated.

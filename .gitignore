@@ -9,3 +9,5 @@ tmp/
 media/
 playwright-report/
 test-results/
+
+.firebase/

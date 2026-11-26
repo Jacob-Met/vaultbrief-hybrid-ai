@@ -48,7 +48,7 @@ export async function runCloudReview(envelope: VerifiedEnvelope, options: AuditO
   const app = initializeApp({apiKey: config.FIREBASE_API_KEY, projectId: config.FIREBASE_PROJECT_ID,
     appId: config.FIREBASE_APP_ID, authDomain: config.FIREBASE_AUTH_DOMAIN, messagingSenderId: config.FIREBASE_MESSAGING_SENDER_ID},
     'vaultbrief-' + crypto.randomUUID());
-  const modelName = config.FIREBASE_MODEL || 'gemini-2.5-flash';
+  const modelName = config.FIREBASE_MODEL || 'gemini-3.5-flash-lite';
   // App Check, Auth and Remote Config have setup methods without an AbortSignal
   // parameter. Tear down the scoped app on cancellation and check before each
   // subsequent operation. generateContent itself receives the same signal.
@@ -77,7 +77,7 @@ export async function runCloudReview(envelope: VerifiedEnvelope, options: AuditO
       const ttl = typeof data.ttl === 'string' && /^(?:\d+)(?:\.\d+)?s$/.test(data.ttl) ? Number.parseFloat(data.ttl) * 1000 : 0;
       if (typeof data.token !== 'string' || !data.token || !Number.isFinite(ttl) || ttl <= 0) throw new Error('Invalid App Check response.');
       return {token: data.token, expireTimeMillis: Date.now() + ttl};
-    }}) : new check.ReCaptchaV3Provider(config.FIREBASE_APPCHECK_SITE_KEY!);
+    }}) : new check.ReCaptchaEnterpriseProvider(config.FIREBASE_APPCHECK_SITE_KEY!);
     const appCheck = check.initializeAppCheck(app, {provider, isTokenAutoRefreshEnabled: false});
     await check.getToken(appCheck);
     requireCloud(options);

@@ -1,5 +1,6 @@
 import type { AppState, InferenceMode, RiskClause, SampleDocument, Workbench, WorkbenchActions } from '../core/types';
 import './main.css';
+import { highlighted, wordDiff } from './proof';
 
 type Pane = 'source' | 'risks' | 'redline';
 const panes: Pane[] = ['source', 'risks', 'redline'];
@@ -88,19 +89,21 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
       prose.textContent = state.masked ? (state.source ? 'Run the local shield to display masked text.' : 'Import a document or paste text to begin.') : state.source;
     } else {
       let cursor = 0;
+      const passage=(text:string)=>{for(const part of text.split(/(^\d{2} \/ [^\n]+)/gm))prose.append(/^\d{2} \/ /.test(part)?el('strong','folio-heading',part):document.createTextNode(part));};
       for (const { entity, span } of shield.entities.flatMap(entity => entity.spans.map(span => ({ entity, span }))).sort((a,b) => a.span.start - b.span.start)) {
         if (span.start < cursor) continue;
-        prose.append(document.createTextNode(state.source.slice(cursor,span.start)));
+        passage(state.source.slice(cursor,span.start));
         const token = btn(state.masked ? entity.token : entity.value, () => showPeek(token, state.masked ? entity.value : entity.token), 'token');
+        token.prepend(icon('lock'));token.dataset.kind=entity.token.split('_')[0]?.slice(1).toLowerCase() || '';
         token.setAttribute('aria-label', (state.masked ? entity.token : entity.value) + ', show local counterpart');
         token.onmouseenter = token.onfocus = () => showPeek(token,state.masked ? entity.value : entity.token);
         token.onmouseleave = token.onblur = removePeek;
         prose.append(token); cursor = span.end;
       }
-      prose.append(document.createTextNode(state.source.slice(cursor)));
+      passage(state.source.slice(cursor));
     }
     paper.append(prose); frag.append(paper);
-    const note = el('div','pane-note'); note.append(icon('lock'),document.createTextNode('Select a token to peek on this device.'));
+    const note = el('div','pane-note'); note.append(icon('lock'),document.createTextNode('Reveal a token here. Its lookup table stays in this tab.'));
     const protect = btn('Protect selected text', () => {
       const selection = window.getSelection();
       if (selection?.anchorNode && selection.focusNode && prose.contains(selection.anchorNode) && prose.contains(selection.focusNode)) {
@@ -136,8 +139,9 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const rating = el('span','rating'); rating.append(severity(c),el('span','reference',(state.audit?.route === 'local-rules' ? 'Heuristic review priority ' : 'Model review priority ') + c.score + '/100'));
     heading.append(rating,el('span','reference',c.reference));
     body.append(heading,el('h3','redline-title',c.title),el('p','rationale',c.rationale));
-    const existing = el('div','diff existing'); existing.append(el('span','micro','−   Current language'),el('p','',c.original));
-    const proposal = el('div','diff proposal'); proposal.append(el('span','micro','+   Proposed language'),el('p','',c.replacement));
+    const diff = wordDiff(c.original,c.replacement);
+    const existing = el('div','diff existing'); existing.append(el('span','micro','−   Current language'),diff.left);
+    const proposal = el('div','diff proposal'); proposal.append(el('span','micro','+   Proposed language'),diff.right);
     body.append(existing,proposal);
     const accepted = state.acceptedIds.includes(c.id);
     const accept = btn(accepted ? 'Undo accepted redline' : 'Accept redline',() => actions.onAccept(c.id),'btn accept' + (accepted ? ' accepted' : ''));
@@ -149,18 +153,19 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const total = state.wire.filter(e => e.status === 'sent').reduce((a,b) => a + b.bytes,0);
     const toggle = btn('',() => { wireOpen = !wireOpen; render(state); },'wire-toggle');
     toggle.setAttribute('aria-expanded',String(wireOpen)); toggle.dataset.testid = 'wire-toggle';
-    const label = el('span','wire-brand'); label.append(icon('link'),document.createTextNode('Wire inspector'));
-    const amount = el('span','wire-total',total + ' B confirmed sent'); toggle.append(label,amount,icon('down')); box.append(toggle);
+    const label = el('span','wire-brand'); label.append(icon('link'),document.createTextNode('Wire inspector · outbound request'));
+    const amount = el('span','wire-total',total + ' B confirmed sent'); const clean=[...state.wire].reverse().find(e=>e.payload && ['prepared','sent'].includes(e.status) && !e.piiMatches);
+    if(clean){const seal=el('span','proof-seal','0 raw identifiers matched');seal.title='Known-identifier scan of the exact UTF-8 request body. Not a guarantee of anonymity.';seal.prepend(icon('shield'));toggle.append(label,seal,amount,icon('down'));}else toggle.append(label,amount,icon('down')); box.append(toggle);
     if (wireOpen) {
       const log = el('div','wire-log'); log.dataset.testid = 'wire-log';
       const metrics = el('div','wire-metrics');
       metrics.append(stat('Audit time',state.audit ? formatMs(state.audit.elapsedMs) : '—'),stat('Audit engine',state.audit?.model || '—'),stat('On-device model', state.shield?.nanoStatus === 'used' ? 'Used for masking' : state.nanoStatus));
-      log.append(metrics);
+      log.append(metrics);if(clean){const hash=el('p','fingerprint','Computing SHA-256…');log.append(hash);void crypto.subtle.digest('SHA-256',new TextEncoder().encode(clean.payload)).then(d=>hash.textContent='REQUEST FINGERPRINT   /   SHA-256   '+Array.from(new Uint8Array(d),v=>v.toString(16).padStart(2,'0')).join('')+'   /   '+clean.bytes+' bytes');}
       if (!state.wire.length) log.append(el('p','empty','No audit payload has been prepared or sent in this session.'));
       for (const e of [...state.wire].reverse()) {
         const event = el('details','wire-event'), summary = el('summary');
         summary.textContent = e.status.toUpperCase() + ' · ' + e.destination + ' · ' + e.bytes + ' B';
-        event.append(summary,el('p','',e.detail),el('p','micro',e.piiMatches + ' known identifier matches'),el('pre','',e.payload)); log.append(event);
+        event.append(summary,el('p','',e.detail),el('p','micro',e.piiMatches + ' known identifier matches'),highlighted(e.payload)); log.append(event);
       }
       const vault = el('details','wire-event'); vault.append(el('summary','','Local token vault · ' + (state.shield?.entities.length || 0) + ' identifiers'));
       const mappings = el('dl','mappings');
@@ -185,7 +190,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     offline.append(el('span','switch'),document.createTextNode('Airplane mode'), el('strong','mono', state.offline ? 'ON' : 'OFF'));
     headInner.append(brand,product,offline); header.append(headInner);
     const main = el('main','layout'), hero = el('div','hero');
-    const intro = el('div','intro'); intro.append(el('p','eyebrow','Document intelligence'),el('h1','','Audit workbench'));
+    const intro = el('div','intro'); intro.append(el('p','eyebrow','Private document review   /   01'),el('h1','','Private review room'),el('p','deck','Inspect the clause. Keep the identities here.'));
     const file = el('input'); file.type = 'file'; file.accept = '.txt,.md,.pdf,text/plain,text/markdown,application/pdf'; file.hidden = true;
     file.onchange = () => { if (file.files?.[0]) actions.onImport(file.files[0]); };
     const commands = el('div','commands');
@@ -195,7 +200,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     if (exportOpen) {
       const menu = el('div','menu'); const privacy = el('label','privacy-check');
       const check = el('input'); check.type = 'checkbox'; check.checked = anonymized; check.onchange = () => { anonymized = check.checked; };
-      privacy.append(check,document.createTextNode('Keep identifiers masked')); menu.append(privacy);
+      privacy.append(check,document.createTextNode('Keep identifiers masked (off: restore locally)')); menu.append(privacy);
       for (const [fmt,label] of [['md','Markdown'],['html','HTML memo'],['pdf','Print / save PDF']] as const) {
         menu.append(btn(label,() => { exportOpen = false; render(state); actions.onExport(fmt,anonymized); },'menu-item'));
       }
@@ -235,7 +240,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const reviewed = el('input'); reviewed.type = 'checkbox'; reviewed.checked = state.cloudReviewed;
     reviewed.disabled = state.busy || !state.shield; reviewed.onchange = () => actions.onCloudReviewed(reviewed.checked);
     consent.append(reviewed,document.createTextNode('I reviewed the masked text'));
-    const cloud = btn('Run hybrid audit',actions.onCloudAudit,'btn'); cloud.prepend(icon('cloud')); cloud.disabled = state.offline || state.mode === 'only_on_device' || state.busy || !state.shield || !state.cloudReviewed; cloud.dataset.testid = 'cloud-audit';
+    const cloud = btn('Run hybrid audit',actions.onCloudAudit,'btn'); cloud.prepend(icon('cloud')); cloud.disabled = !state.firebase.cloudAllowed || state.offline || state.mode === 'only_on_device' || state.busy || !state.shield || !state.cloudReviewed; cloud.dataset.testid = 'cloud-audit';
     footer.append(connection,mode,consent,cloud); main.append(footer);
     if (state.status || state.error || state.audit?.fallbackReason) {
       const status = el('p','status' + (state.error ? ' status-error' : ''),[...new Set([state.error || state.status,state.audit?.fallbackReason].filter(Boolean))].join(' · ')); status.setAttribute('role','status'); main.append(status);

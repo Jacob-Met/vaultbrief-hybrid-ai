@@ -1,3 +1,5 @@
+**Current hosted release:** [Live browser evidence](verification/hosted-release.md). The development record below predates that release.
+
 # Verification — 24 November 2026
 
 Status: development candidate. The browser release gate is blocked by this runtime, so this checkpoint is not a verified v1.0.0 release.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VaultBrief",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "Review selected document text in a private, in-memory side panel.",
   "permissions": [
     "sidePanel",

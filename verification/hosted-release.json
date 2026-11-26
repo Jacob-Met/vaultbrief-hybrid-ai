@@ -1,0 +1,35 @@
+{
+  "status": "2 review findings · Cloud Gemini",
+  "calls": [
+    [
+      "/v1/projects/hamon-hybridai-2026/apps/1:148207558008:web:68b55225f6f79320ecfc8d:exchangeRecaptchaEnterpriseToken",
+      200
+    ],
+    [
+      "/v1/accounts:signUp",
+      200
+    ],
+    [
+      "/v1beta/projects/hamon-hybridai-2026/models/gemini-3.5-flash-lite:generateContent",
+      200
+    ],
+    [
+      "/v1/projects/hamon-hybridai-2026/databases/(default)/documents:commit",
+      200
+    ]
+  ],
+  "errors": [],
+  "bytes": 2197,
+  "exact": true,
+  "rawMatches": 0,
+  "restored": true,
+  "metadata": [
+    "schemaVersion",
+    "riskCount",
+    "highestRiskScore",
+    "criticalCount",
+    "cautionCount",
+    "tokenCount",
+    "route"
+  ]
+}

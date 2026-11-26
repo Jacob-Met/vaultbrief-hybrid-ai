@@ -2,6 +2,8 @@
 
 A private document review workbench for agreements, leases, and explanations of benefits. Mask identifying details on your device, inspect the exact model request, review source-anchored clause suggestions, and export an annotated memo. The same TypeScript application builds as a web workbench and a Manifest V3 Chrome side panel.
 
+**Live workbench:** https://hamon-vaultbrief.web.app · [Hosted verification](verification/hosted-release.md)
+
 ## Run it
 
 Requires Bun. The stack is TypeScript, native CSS, Firebase, and a lazily loaded PDF text parser. There is no application framework or remote font dependency.
