@@ -1,6 +1,6 @@
 import type { AuditOptions, AuditResult, ShieldResult } from '../core/types';
 import { prepareVerifiedEnvelope, readVerifiedEnvelope, verifyOutbound } from '../privacy';
-import { getFirebaseStatus, modelRequest, runCloudReview, wireEvent } from '../firebase';
+import { getFirebaseStatus, modelRequest, runDeviceReview, runOnlineReview, wireEvent } from '../firebase';
 import { analyzeLocally } from './local';
 import { onDeviceReview, parseModelReview } from './model';
 
@@ -25,6 +25,25 @@ export async function analyzeDocument(shield: ShieldResult, options: AuditOption
     return local('The outbound verification found a match. Local review only.');
   }
   options.onWire(wireEvent('prepared', payload, 'Verified model request preview. No network transmission recorded.'));
+  const status = getFirebaseStatus();
+  const blocked = options.offline ? 'Airplane Mode is enabled.' : options.mode === 'only_on_device' ? 'On-device mode is selected.' :
+    !options.allowCloud ? 'Cloud processing requires an explicit request.' : !status.cloudAllowed ? status.reason :
+    (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'The browser is offline.' : '';
+  if (!blocked) {
+    try { return await runOnlineReview(envelope, options, shield.entities.length); }
+    catch { options.signal?.throwIfAborted(); }
+  } else {
+    if (options.allowCloud && options.mode !== 'only_on_device') options.onWire(wireEvent('blocked', '', blocked));
+    if (!options.offline && options.mode !== 'only_in_cloud') {
+      try {
+        const result = await runDeviceReview(envelope, options.signal);
+        if (result) {
+          options.onWire(wireEvent('on-device', '', 'Firebase AI Logic returned ON_DEVICE. No network request was made.'));
+          return result;
+        }
+      } catch { options.signal?.throwIfAborted(); }
+    }
+  }
   if (options.mode !== 'only_in_cloud' || options.offline) {
     try {
       const output = await onDeviceReview(readVerifiedEnvelope(envelope), options.signal);
@@ -32,14 +51,5 @@ export async function analyzeDocument(shield: ShieldResult, options: AuditOption
       if (output) return parseModelReview(output, shield.masked, 'on-device', 'Chrome on-device language model', started);
     } catch { options.signal?.throwIfAborted(); }
   }
-  const status = getFirebaseStatus();
-  const blocked = options.offline ? 'Airplane Mode is enabled.' : options.mode === 'only_on_device' ? 'On-device mode is selected.' :
-    !options.allowCloud ? 'Cloud processing requires an explicit request.' : !status.cloudAllowed ? status.reason :
-    (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'The browser is offline.' : '';
-  if (blocked) {
-    if (options.allowCloud && options.mode !== 'only_on_device') options.onWire(wireEvent('blocked', '', blocked));
-    return local(blocked);
-  }
-  try { return await runCloudReview(envelope, options, shield.entities.length); }
-  catch { options.signal?.throwIfAborted(); return local('Cloud review could not complete or validate its findings. Showing local clause rules.'); }
+  return local(blocked || 'Firebase AI Logic could not complete or validate the review. Showing local clause rules.');
 }

@@ -42,6 +42,7 @@ function sampleName(title: string) { return title.replace(/\.(txt|md|pdf)$/i,'')
 export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, samples: SampleDocument[]): Workbench {
   let state: AppState;
   let active: Pane = 'source', editing = false, wireOpen = false, exportOpen = false, anonymized = true;
+  let pendingHybrid: AppState['shield'] = null;
   let lastSource: string | undefined, lastSelection: string | null = null;
   let draft = '';
   let peek: HTMLElement | null = null;
@@ -148,16 +149,55 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     accept.dataset.testid = 'accept'; accept.prepend(icon('check')); accept.disabled = !c.replacement || c.original === c.replacement;
     body.append(accept); frag.append(body); return frag;
   }
+  const web = location.protocol !== 'chrome-extension:';
+  function verifiedPreview() {
+    return [...state.wire].reverse().find(e => e.status === 'prepared' && !!e.payload && !e.piiMatches);
+  }
+  function canRunHybrid() {
+    return state.firebase.cloudAllowed && !state.busy && !editing && !!state.shield &&
+      state.shield.original === state.source && state.mode !== 'only_on_device' && !!verifiedPreview();
+  }
+  function inspectHybrid() {
+    if (!canRunHybrid()) return;
+    if (!state.offline && state.cloudReviewed) { actions.onCloudAudit(); return; }
+    pendingHybrid = state.shield;
+    wireOpen = true;
+    render(state);
+    const heading = root.querySelector<HTMLElement>('[data-testid="hybrid-preview-heading"]');
+    heading?.focus({preventScroll:true});
+    heading?.scrollIntoView({block:'start'});
+  }
   function wirePanel() {
     const box = el('section','wire' + (wireOpen ? ' expanded' : ''));
     const total = state.wire.filter(e => e.status === 'sent').reduce((a,b) => a + b.bytes,0);
-    const toggle = btn('',() => { wireOpen = !wireOpen; render(state); },'wire-toggle');
+    const toggle = btn('',() => { wireOpen = !wireOpen; if (!wireOpen) pendingHybrid = null; render(state); },'wire-toggle');
     toggle.setAttribute('aria-expanded',String(wireOpen)); toggle.dataset.testid = 'wire-toggle';
     const label = el('span','wire-brand'); label.append(icon('link'),document.createTextNode('Wire inspector · outbound request'));
     const amount = el('span','wire-total',total + ' B confirmed sent'); const clean=[...state.wire].reverse().find(e=>e.payload && ['prepared','sent'].includes(e.status) && !e.piiMatches);
     if(clean){const seal=el('span','proof-seal','0 raw identifiers matched');seal.title='Known-identifier scan of the exact UTF-8 request body. Not a guarantee of anonymity.';seal.prepend(icon('shield'));toggle.append(label,seal,amount,icon('down'));}else toggle.append(label,amount,icon('down')); box.append(toggle);
     if (wireOpen) {
       const log = el('div','wire-log'); log.dataset.testid = 'wire-log';
+      const preview = verifiedPreview();
+      if (pendingHybrid && preview) {
+        const review = el('div','hybrid-preview');
+        const heading = el('h2','','Review the masked payload');
+        heading.tabIndex = -1; heading.dataset.testid = 'hybrid-preview-heading';
+        const help = el('p','',state.mode === 'only_in_cloud'
+          ? 'This masked request will go to Gemini. Confirming turns off Airplane Mode if it is on.'
+          : 'Firebase tries the on-device model first. If it is unavailable, this masked request can go to Gemini. Confirming turns off Airplane Mode if it is on.');
+        const payload = highlighted(preview.payload); payload.classList.add('hybrid-payload');
+        payload.tabIndex = 0; payload.setAttribute('aria-label','Exact masked model request');
+        const confirm = btn('Confirm Masked Payload & Run Hybrid AI', () => {
+          if (!canRunHybrid() || pendingHybrid !== state.shield) return;
+          pendingHybrid = null;
+          actions.onConfirmHybrid();
+          root.querySelector<HTMLElement>('[role="status"]')?.focus({preventScroll:true});
+        }, 'btn primary');
+        confirm.disabled = !canRunHybrid(); confirm.dataset.testid = 'hybrid-confirm';
+        const back = btn('Cancel', () => { pendingHybrid = null; render(state); root.querySelector<HTMLElement>('[data-testid="hybrid-inspect"]')?.focus(); });
+        const controls = el('div','hybrid-confirm-actions'); controls.append(confirm,back);
+        review.append(heading,help,payload,controls); log.append(review);
+      }
       const metrics = el('div','wire-metrics');
       metrics.append(stat('Audit time',state.audit ? formatMs(state.audit.elapsedMs) : '—'),stat('Audit engine',state.audit?.model || '—'),stat('On-device model', state.shield?.nanoStatus === 'used' ? 'Used for masking' : state.nanoStatus));
       log.append(metrics);if(clean){const hash=el('p','fingerprint','Computing SHA-256…');log.append(hash);void crypto.subtle.digest('SHA-256',new TextEncoder().encode(clean.payload)).then(d=>hash.textContent='REQUEST FINGERPRINT   /   SHA-256   '+Array.from(new Uint8Array(d),v=>v.toString(16).padStart(2,'0')).join('')+'   /   '+clean.bytes+' bytes');}
@@ -178,6 +218,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const sameSource = lastSource === next.source;
     const sameSelection = lastSelection === next.selectedClause;
     if (!sameSource) editing = false;
+    if (pendingHybrid && (pendingHybrid !== next.shield || next.mode === 'only_on_device' || editing || next.busy)) pendingHybrid = null;
     state = next; lastSource = state.source; lastSelection = state.selectedClause;
     const previousFocus = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const focusKey = previousFocus?.dataset.focuskey;
@@ -188,7 +229,13 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const product = el('span','product','Document review'); const offline = btn('',() => actions.onOffline(!state.offline),'airplane');
     offline.setAttribute('role','switch'); offline.setAttribute('aria-checked',String(state.offline)); offline.setAttribute('aria-label','Airplane Mode');
     offline.append(el('span','switch'),document.createTextNode('Airplane mode'), el('strong','mono', state.offline ? 'ON' : 'OFF'));
-    headInner.append(brand,product,offline); header.append(headInner);
+    headInner.append(brand,product,offline);
+    if (web) {
+      const download = el('a','btn sidepanel-download','SidePanel .zip');
+      download.href = '/VaultBrief-SidePanel.zip'; download.download = 'VaultBrief-SidePanel.zip';
+      download.prepend(icon('export')); headInner.append(download);
+    }
+    header.append(headInner);
     const main = el('main','layout'), hero = el('div','hero');
     const intro = el('div','intro'); intro.append(el('p','eyebrow','Private document review   /   01'),el('h1','','Private review room'),el('p','deck','Inspect the clause. Keep the identities here.'));
     const file = el('input'); file.type = 'file'; file.accept = '.txt,.md,.pdf,text/plain,text/markdown,application/pdf'; file.hidden = true;
@@ -217,7 +264,13 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     telemetry.append(stat('Shield time',state.shield ? formatMs(state.shield.elapsedMs) : '—'),stat('Identifiers',state.shield ? String(state.shield.entities.length) : '—'),
       stat('Audit route', state.audit ? routeLabels[state.audit.route] : '—'));
     const run = btn('Run local review',actions.onAnalyze,'btn local-review'); run.prepend(icon('shield')); run.disabled = state.busy || !state.source;
-    control.append(telemetry,run); main.append(control);
+    const auditActions = el('div','top-audit-actions'); auditActions.append(run);
+    if (web && state.firebase.cloudAllowed) {
+      const hybrid = btn('Inspect & Run Hybrid Audit',inspectHybrid,'btn primary hybrid-inspect');
+      hybrid.prepend(icon('cloud')); hybrid.dataset.testid = 'hybrid-inspect'; hybrid.disabled = !canRunHybrid();
+      auditActions.append(hybrid);
+    }
+    control.append(telemetry,auditActions); main.append(control);
     const tabs = el('nav','mobile-tabs'); tabs.setAttribute('aria-label','Workbench panes');
     for (const p of panes) { const b = btn(names[p],() => switchPane(p)); b.dataset.tab = p; b.setAttribute('aria-pressed',String(p === active)); tabs.append(b); }
     main.append(tabs);
@@ -243,7 +296,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
     const cloud = btn('Run hybrid audit',actions.onCloudAudit,'btn'); cloud.prepend(icon('cloud')); cloud.disabled = !state.firebase.cloudAllowed || state.offline || state.mode === 'only_on_device' || state.busy || !state.shield || !state.cloudReviewed; cloud.dataset.testid = 'cloud-audit';
     footer.append(connection,mode,consent,cloud); main.append(footer);
     if (state.status || state.error || state.audit?.fallbackReason) {
-      const status = el('p','status' + (state.error ? ' status-error' : ''),[...new Set([state.error || state.status,state.audit?.fallbackReason].filter(Boolean))].join(' · ')); status.setAttribute('role','status'); main.append(status);
+      const status = el('p','status' + (state.error ? ' status-error' : ''),[...new Set([state.error || state.status,state.audit?.fallbackReason].filter(Boolean))].join(' · ')); status.setAttribute('role','status'); status.tabIndex = -1; main.append(status);
     }
     root.replaceChildren(header,main);
     root.querySelectorAll<HTMLElement>('button,select,textarea,input,summary').forEach((n,i) => {
@@ -258,7 +311,7 @@ export function createWorkbench(root: HTMLElement, actions: WorkbenchActions, sa
   const dragOut = () => { if (--dragDepth <= 0) { dragDepth = 0; root.classList.remove('dragging'); } };
   const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
   const drop = (e: DragEvent) => { const f = e.dataTransfer?.files[0]; if (f) { e.preventDefault(); dragDepth=0; root.classList.remove('dragging'); actions.onImport(f); } };
-  const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { removePeek(); if (exportOpen) { exportOpen = false; render(state); } } };
+  const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { removePeek(); if (exportOpen || pendingHybrid) { exportOpen = false; pendingHybrid = null; render(state); } } };
   root.addEventListener('dragenter',dragIn); root.addEventListener('dragleave',dragOut); root.addEventListener('dragover',over); root.addEventListener('drop',drop); root.addEventListener('keydown',key);
   return {render,destroy() { removePeek(); root.removeEventListener('dragenter',dragIn); root.removeEventListener('dragleave',dragOut); root.removeEventListener('dragover',over); root.removeEventListener('drop',drop); root.removeEventListener('keydown',key); root.replaceChildren(); }};
 }

@@ -1,0 +1,23 @@
+{
+  "checkedAt": "2026-11-29T21:05:18Z",
+  "browser": "Google Chrome on Mac.lan (ordinary existing browser; app used anonymous Firebase authentication)",
+  "mode": "prefer_on_device",
+  "inferenceSource": "IN_CLOUD",
+  "status": "2 review findings · Cloud Gemini",
+  "sdkHybridHeader": true,
+  "maskedRequestMatchesInspector": true,
+  "confirmedSentBytes": 2197,
+  "endpoints": [
+    ["content-firebaseappcheck.googleapis.com", "exchangeRecaptchaEnterpriseToken", 200],
+    ["identitytoolkit.googleapis.com", "accounts:signUp", 200],
+    ["identitytoolkit.googleapis.com", "accounts:lookup", 200],
+    ["firebaseinstallations.googleapis.com", "installations", 200],
+    ["firebaseremoteconfig.googleapis.com", "firebase:fetch", 200],
+    ["firebasevertexai.googleapis.com", "gemini-3.5-flash-lite:generateContent", 200],
+    ["firestore.googleapis.com", "documents:commit", 200]
+  ],
+  "acceptedRedline": true,
+  "export": {"filename": "vaultbrief-review.html", "htmlBlobBytes": 2966, "restoredSyntheticIdentifier": true, "includedAcceptedReplacement": true},
+  "consoleErrors": null,
+  "notes": "Network fetch observation and blob inspection in the live browser. Mac console log not captured; separate fresh Linux Chromium probe downloaded the ZIP and memo and recorded the App Check denial."
+}

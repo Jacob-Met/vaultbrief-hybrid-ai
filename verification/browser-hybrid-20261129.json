@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "stage": "complete",
+  "startedAt": "2026-11-29T21:04:02.052Z",
+  "screenshots": [
+    "desktop-1920x1080.png",
+    "mobile-390x844.png"
+  ],
+  "consoleErrors": 0,
+  "browser": "159.0.8154.6",
+  "offlineSamples": 4,
+  "noConfigSamples": 0,
+  "mockedSdkRequests": 5,
+  "knownFixtureIdentifiers": 34,
+  "externalProviderCalls": 0,
+  "extensionSidePanel": "loaded",
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "appDrawCalls": 0,
+  "scriptMsPerIdleFrame": 0.027383333333333332,
+  "offlineImports": [
+    "txt",
+    "pdf"
+  ],
+  "desktop": "1920x1080",
+  "mobile": "390x844",
+  "finishedAt": "2026-11-29T21:04:23.790Z"
+}

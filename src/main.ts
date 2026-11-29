@@ -43,10 +43,10 @@ async function review(cloud:boolean){
   let shield=state.shield;
   if(!cloud&&state.nanoStatus==='available')shield=await enhanceShieldWithNano(shield,controller.signal);
   if(current!==epoch)return;
+  if(state.shield!==shield){state.cloudReviewed=false;state.shield=shield;state.wire=[];}
   const audit=await analyzeDocument(shield,{mode:cloud?state.mode:'only_on_device',offline:state.offline,allowCloud:cloud,kind:state.kind,signal:controller.signal,onWire:event=>{if(current===epoch)addWire(event);}});
   if(current!==epoch)return;
-  if(state.shield!==shield)state.cloudReviewed=false;
-  state.shield=shield;state.audit=audit;state.acceptedIds=[];state.selectedClause=audit.clauses[0]?.id??null;
+  state.audit=audit;state.acceptedIds=[];state.selectedClause=audit.clauses[0]?.id??null;
   state.status=audit.fallbackReason||`${audit.clauses.length} review findings · ${audit.route==='cloud'?'Cloud Gemini':audit.route==='on-device'?'On-device model':'Local rules'}`;
  }catch{if(current===epoch){state.error='Review could not complete. Your local review remains available.';state.status='Local review available';}}
  finally{if(current===epoch){state.busy=false;active=null;render();}}
@@ -68,6 +68,11 @@ const actions:WorkbenchActions={
  onSample(id){const sample=SAMPLE_DOCUMENTS.find(d=>d.id===id);if(!sample)return;clearTimeout(editTimer);extraSensitive=[];state={...state,title:sample.title,kind:sample.kind,sampleId:sample.id,source:sample.text};localReview();},
  onSource(text){cancel();state.cloudReviewed=false;state.source=text;state.sampleId='';state.title='Untitled private document';state.kind='custom';state.shield=null;state.audit=null;state.acceptedIds=[];state.selectedClause=null;state.wire=[];state.error=null;state.status='Editing locally…';clearTimeout(editTimer);editTimer=setTimeout(localReview,320);},
  onAnalyze(){clearTimeout(editTimer);void review(false);},onCloudAudit(){clearTimeout(editTimer);void review(true);},
+ onConfirmHybrid(){
+  if(state.busy||!state.firebase.cloudAllowed||state.mode==='only_on_device'||!state.shield||state.shield.original!==state.source)return;
+  if(!state.wire.some(e=>e.status==='prepared'&&e.payload&&!e.piiMatches))return;
+  clearTimeout(editTimer);state.offline=false;state.cloudReviewed=true;state.masked=true;void review(true);
+ },
  onOffline(offline){cancel();state.offline=offline;state.status=offline?'Airplane Mode · cloud access disabled':'Online permission enabled · cloud review still requires your action';state.error=null;render();},
  onMode(mode){state.mode=mode;if(mode==='only_on_device'){cancel();state.status='On-device routing selected';}render();},
  onMasked(masked){state.masked=masked;render();},onSelectClause(id){state.selectedClause=id;render();},

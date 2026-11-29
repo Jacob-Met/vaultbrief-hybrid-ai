@@ -1,5 +1,6 @@
 import { mkdir, rm, copyFile, cp } from 'node:fs/promises';
 import { join } from 'node:path';
+import { zipDirectory } from './zip';
 const root = import.meta.dir + '/..';
 const pkg = await Bun.file(join(root, 'package.json')).json();
 const allowed = ['FIREBASE_API_KEY','FIREBASE_AUTH_DOMAIN','FIREBASE_PROJECT_ID','FIREBASE_APP_ID','FIREBASE_STORAGE_BUCKET','FIREBASE_MESSAGING_SENDER_ID','FIREBASE_APPCHECK_SITE_KEY','FIREBASE_APPCHECK_DEBUG_TOKEN','FIREBASE_MODEL','FIREBASE_ALLOW_CLOUD','FIREBASE_ALLOW_METADATA_SYNC'];
@@ -27,10 +28,16 @@ for (const target of ['web','extension'] as const) {
   if(!worker.success)throw new Error(worker.logs.join('\n'));
  } else {
   const assets=[...new Bun.Glob('**/*').scanSync({cwd:outdir,onlyFiles:true})].map(p=>'./'+p);
-  const hash=new Bun.CryptoHasher('sha256');
+  const hash=new Bun.CryptoHasher('sha256').update('offline-shell-v2');
   for(const path of assets)hash.update(await Bun.file(join(outdir,path)).arrayBuffer());
   const cache='vaultbrief-'+hash.digest('hex').slice(0,16);
-  await Bun.write(join(outdir,'sw.js'),`const CACHE=${JSON.stringify(cache)};const ASSETS=${JSON.stringify(assets)};self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));});self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('vaultbrief-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;const path=new URL(e.request.url).pathname;if(!ASSETS.some(a=>new URL(a,self.location).pathname===path)&&e.request.mode!=='navigate')return;e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).catch(()=>e.request.mode==='navigate'?caches.match('./index.html'):Response.error())));});`);
+  await Bun.write(join(outdir,'sw.js'),`const CACHE=${JSON.stringify(cache)};const ASSETS=${JSON.stringify(assets)};self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(path=>new Request(path,{cache:'reload'})))).then(()=>self.skipWaiting()));});self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('vaultbrief-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;const path=new URL(e.request.url).pathname;if(!ASSETS.some(a=>new URL(a,self.location).pathname===path)&&e.request.mode!=='navigate')return;e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).catch(()=>e.request.mode==='navigate'?caches.match('./index.html'):Response.error())));});`);
  }
  console.log(`${target}: ${result.outputs.length} bundled assets → dist/${target}`);
 }
+
+// Keep the download out of the offline-shell precache. The ZIP unpacks directly
+// to a directory Chrome accepts via Load unpacked (manifest at the root).
+const archive = join(root, 'dist/VaultBrief-SidePanel.zip');
+await zipDirectory(join(root, 'dist/extension'), archive);
+await copyFile(archive, join(root, 'dist/web/VaultBrief-SidePanel.zip'));

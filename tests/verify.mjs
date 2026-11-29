@@ -10,7 +10,7 @@ const root = resolve(import.meta.dir, '..');
 const out = join(root, 'media');
 const secretValues = SAMPLE_DOCUMENTS.flatMap(s => s.sensitiveValues);
 const flags = ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required'];
-const launch = { headless:true, executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium', args:flags };
+const launch = { headless:true, executablePath:process.env.CHROMIUM_PATH, args:flags };
 const issues = [];
 let noConfigSamples = 0;
 const calls = [];
@@ -52,8 +52,8 @@ async function verifyFileImports(page) {
   const text = 'Send notices to mira.calder@example.com.';
   const stream = 'BT /F1 12 Tf 10 100 Td ('+text+') Tj ET';
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream'];
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream'];
   let pdf = '%PDF-1.4\n';
   const offsets = ['0000000000 65535 f '];
   for (const [i,object] of objects.entries()) {
@@ -67,7 +67,7 @@ async function verifyFileImports(page) {
     await page.locator('input[type=file]').setInputFiles(file);
     await page.getByRole('heading',{name:file.name.split('.')[0],exact:true}).waitFor();
     const masked = await page.locator('.prose').textContent();
-    assert.ok(masked.includes('Send notices') && masked.includes('[EMAIL_'));
+    assert.ok(masked.includes('Send notices') && masked.includes('[EMAIL_'),file.name+' did not preserve and mask the expected text');
     assertPrivate(masked,file.name+' imported source');
   }
 }
@@ -123,13 +123,13 @@ try {
   const page = await ctx.newPage(); watchPage(page);
   // Refuse any external destination, even if the release build was configured with real credentials.
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => {issues.push('Unexpected network destination in local QA');return route.abort();});
-  await page.goto(base); await page.getByRole('heading',{name:'Audit workbench'}).waitFor();
+  await page.goto(base); await page.getByRole('heading',{name:'Private review room'}).waitFor();
   await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller),undefined,{timeout:30000});
   assert.equal(await page.getByRole('switch',{name:'Airplane Mode'}).getAttribute('aria-checked'),'true');
   assert.equal(await page.getByTestId('cloud-audit').isDisabled(),true);
   await ctx.setOffline(true);
   await page.reload();
-  await page.getByRole('heading',{name:'Audit workbench'}).waitFor();
+  await page.getByRole('heading',{name:'Private review room'}).waitFor();
   const start = calls.length;
   for (const sample of SAMPLE_DOCUMENTS) await runLocal(page,sample);
   await verifyFileImports(page);
@@ -174,10 +174,11 @@ try {
     await page.getByLabel('Inference mode').selectOption('only_in_cloud');
     const initialCalls = calls.length;
     for (const sample of SAMPLE_DOCUMENTS) {
-      await choose(page,sample); await confirmMaskedReview(page); await page.getByTestId('cloud-audit').click();
-      await page.waitForFunction(() => !document.querySelector('[data-testid=cloud-audit]').disabled &&
-        document.querySelector('.telemetry .metric:last-child strong')?.textContent === 'Local rules');
-      assert.match(await page.getByRole('status').innerText(),/not configured|disabled in this build/i);
+      await choose(page,sample);
+      await page.getByRole('checkbox',{name:'I reviewed the masked text'}).check();
+      assert.equal(await page.getByTestId('cloud-audit').isDisabled(),true);
+      assert.equal(await page.getByTestId('hybrid-inspect').count(),0);
+      await runLocal(page,sample);
       noConfigSamples++;
     }
     assert.ok(calls.slice(initialCalls).every(c => c.method === 'GET' && c.url.startsWith(base+'/')));
@@ -189,12 +190,12 @@ try {
   report.stage = 'extension side panel';
   profile = await mkdtemp(join(tmpdir(),'vaultbrief-chrome-'));
   const unpacked = join(root,'dist/extension');
-  extension = await chromium.launchPersistentContext(profile,{...launch,
+  extension = await chromium.launchPersistentContext(profile,{...launch, channel:launch.executablePath ? undefined : 'chromium',
     ignoreDefaultArgs:['--disable-extensions'],args:[...flags,'--disable-extensions-except='+unpacked,'--load-extension='+unpacked]});
   const worker = extension.serviceWorkers()[0] || await extension.waitForEvent('serviceworker',{timeout:15000});
   const id = new URL(worker.url()).host;
   const side = await extension.newPage(); watchPage(side); await side.goto('chrome-extension://'+id+'/'+manifest.side_panel.default_path);
-  await side.getByRole('heading',{name:'Audit workbench'}).waitFor(); await runLocal(side,SAMPLE_DOCUMENTS[0]);
+  await side.getByRole('heading',{name:'Private review room'}).waitFor(); await runLocal(side,SAMPLE_DOCUMENTS[0]);
   assert.deepEqual(issues,[]);
   Object.assign(report,{status:'passed',stage:'complete',browser:await browser.version(),offlineSamples:SAMPLE_DOCUMENTS.length,noConfigSamples,...configured,
     consoleErrors:issues.length,extensionSidePanel:'loaded',renderer,appDrawCalls,scriptMsPerIdleFrame,
@@ -241,8 +242,25 @@ async function verifyProviderFixture(browser) {
     await runLocal(page,SAMPLE_DOCUMENTS[0]);
     assert.equal(await page.getByTestId('cloud-audit').isDisabled(),true);
     assert.equal(externalWhileOffline,0,'Configured app attempted egress in Airplane Mode');
+    // Inspecting alone cannot grant consent, turn Airplane Mode off, or send bytes.
+    const airplane = page.getByRole('switch',{name:'Airplane Mode'});
+    const inspect = page.getByTestId('hybrid-inspect'), confirm = page.getByTestId('hybrid-confirm');
+    await inspect.click(); await confirm.waitFor();
+    assert.equal(await airplane.getAttribute('aria-checked'),'true');
+    assertPrivate(await page.locator('.hybrid-payload').textContent(),'one-click masked preview');
+    assert.equal(externalWhileOffline,0);
+    await choose(page,SAMPLE_DOCUMENTS[1]);
+    assert.equal(await confirm.count(),0,'A pending confirmation survived a document change');
+    await inspect.click();
+    const preview = await page.locator('.hybrid-payload').textContent();
     offlineProbe = false;
-    await page.getByRole('switch',{name:'Airplane Mode'}).click();
+    await confirm.click();
+    await page.waitForFunction(() => document.querySelector('.telemetry .metric:last-child strong')?.textContent === 'Cloud model',undefined,{timeout:18000});
+    assert.equal(await airplane.getAttribute('aria-checked'),'false');
+    assert.equal(await page.getByRole('checkbox',{name:'I reviewed the masked text'}).isChecked(),true);
+    assert.equal(bodies.at(-1)?.body,preview);
+    await page.getByTestId('wire-toggle').click();
+    await choose(page,SAMPLE_DOCUMENTS[0]);
     await page.getByLabel('Inference mode').selectOption('only_in_cloud');
     await confirmMaskedReview(page);
     const term = 'unaided memory';
@@ -272,7 +290,7 @@ async function verifyProviderFixture(browser) {
       await page.getByTestId('wire-toggle').click();
     }
     assert.deepEqual(unexpected,[]);
-    assert.equal(bodies.length,SAMPLE_DOCUMENTS.length);
+    assert.equal(bodies.length,SAMPLE_DOCUMENTS.length + 1);
     return {mockedSdkRequests:bodies.length,knownFixtureIdentifiers:secretValues.length,externalProviderCalls:0};
   } finally {await ctx.close();}
 }

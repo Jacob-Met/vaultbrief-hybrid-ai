@@ -1,0 +1,33 @@
+{
+  "checkedAt": "2026-11-29T21:04:02.146Z",
+  "endpoints": [
+    {
+      "host": "content-firebaseappcheck.googleapis.com",
+      "path": "/v1/projects/hamon-hybridai-2026/apps/1:148207558008:web:68b55225f6f79320ecfc8d:exchangeRecaptchaEnterpriseToken",
+      "status": 403,
+      "method": "POST"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 403 ()"
+  ],
+  "pageErrors": [],
+  "browser": "159.0.8154.6",
+  "zipStatus": 200,
+  "zip": {
+    "bytes": 2218470,
+    "sha256": "d78133cb59fe93f17132b516a6ab8c80b8af051e99141c1946f23422bab58331",
+    "manifestVersion": 3
+  },
+  "mode": "prefer_on_device",
+  "sampleIdentifiers": 12,
+  "rawMatches": 0,
+  "previewBytes": 2197,
+  "status": "Firebase AI Logic could not complete or validate the review. Showing local clause rules.",
+  "auditEngine": "Local rules",
+  "confirmedSent": "0 B confirmed sent",
+  "appCheckError": "App attestation failed.",
+  "exactCloudRequest": null,
+  "restoredMemo": true,
+  "liveCloudVerified": false
+}

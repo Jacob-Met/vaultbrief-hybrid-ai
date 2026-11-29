@@ -28,6 +28,33 @@ test('configured SDK flow confines model input and metadata and respects cancell
   expect(Number(complete.highestRiskScore)).toBe(70);
   expect(complete.fields).toEqual(['cautionCount','criticalCount','highestRiskScore','riskCount','route','schemaVersion','tokenCount']);
   expect(complete.leakedMemo).toBe(false);
+  const hybridCloud = await run(['--hybrid-cloud']);
+  expect(hybridCloud.route).toBe('cloud');
+  expect(hybridCloud.hybridTag).toBe(true);
+  expect(hybridCloud.wire).toEqual(['prepared','sent']);
+  expect(hybridCloud.exact).toBe(true);
+  const hybridDevice = await run(['--hybrid-device']);
+  expect(hybridDevice.route).toBe('on-device');
+  expect(hybridDevice.wire).toEqual(['prepared','on-device']);
+  expect(hybridDevice.calls.some((path:string) => /:(?:generateContent|commit)$/.test(path))).toBe(false);
+  expect(hybridDevice.promptCount).toBe(1);
+  expect(hybridDevice.instructionInSetup).toBe(true);
+  expect(hybridDevice.rawPromptMatches).toBe(false);
+  for (const [scenario, wire, creates, sdk] of [
+    ['--device-only', ['prepared','on-device'], 1, true],
+    ['--airplane', ['prepared'], 1, false],
+    ['--native-fallback', ['prepared'], 2, true],
+    ['--sdk-adapter-missing', ['prepared'], 1, false]
+  ] as const) {
+    const local = await run([scenario]);
+    expect(local.route).toBe('on-device');
+    expect(local.calls).toEqual([]);
+    expect(local.wire).toEqual([...wire]);
+    expect(local.promptCount).toBe(1);
+    expect(local.createCount).toBe(creates);
+    expect(local.instructionInSetup).toBe(sdk);
+    expect(local.rawPromptMatches).toBe(false);
+  }
   const cancelled = await run(['--cancel']);
   expect(cancelled.route).toBe('aborted');
   expect(cancelled.calls).toHaveLength(1);
